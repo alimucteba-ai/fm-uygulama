@@ -227,3 +227,9 @@ h1, h2, h3, p { margin: 0; }
 .seg { min-width: 0; padding: 0 8px; }
 .satir > .bolumlu + .bosluk { display: none; }
 .satir > .btn:not(.btn-ikon) { min-height: 52px; }
+
+/* Aşama 3: Kullanıcılar */
+.kolon-dar { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+.chip-satiri { flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.eylem-satiri { flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.eylem-satiri .btn { flex: 1 1 auto; }

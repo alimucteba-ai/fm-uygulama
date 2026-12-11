@@ -145,7 +145,7 @@ export async function giris(kullaniciAdi, sifre) {
 }
 
 // ---------------------------------------------------------------- fm-ayar'a kullanıcı kaydı yazma (§3.5)
-async function kullaniciGuncelle(token, repo, mesaj, hash, hesapla) {
+export async function kullaniciGuncelle(token, repo, mesaj, hash, hesapla) {
   for (let deneme = 0; ; deneme++) {
     const sha = await G.anaDalSha(token, repo);
     const agac = await G.commitAgaci(token, repo, sha);

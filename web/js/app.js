@@ -1,4 +1,4 @@
-// FM Mesai web — arayüz (Aşama 1): giriş, yeni şifre, ana ekran, yerleşke yetkisi, FM girişi, Kayıtlarım, Ayarlar.
+// FM Mesai web — arayüz: giriş, yeni şifre, ana ekran, yerleşke yetkisi, FM girişi, Kayıtlarım, Raporlar, Kullanıcılar, Ayarlar.
 // Görünüm: Yön B (fm-tasarim-v3). Tüm kullanıcı verisi textContent ile yazılır (innerHTML yalnız statik ikonlar için).
 import { SURUM } from "../config.js";
 import { IKONLAR, HAT_ROZETLERI } from "./ikonlar.js";
@@ -6,6 +6,7 @@ import * as O from "./oturum.js";
 import * as D from "./depo.js";
 import * as R from "./kurallar.js";
 import * as RP from "./rapor.js";
+import * as KU from "./kullanicilar.js";
 
 const kok = document.getElementById("uygulama");
 const durum = { oturum: null, cevrimdisi: false, telafi: null };
@@ -212,7 +213,7 @@ function ekranAna() {
   const yonetici = o.rol === "yonetici";
   const karolar = [
     { ad: "Kayıtlarım", ikon: "liste", git: () => git(ekranKayitlarim) },
-    ...(yonetici ? [{ ad: "Raporlar", ikon: "rapor", git: () => git(ekranRaporlar) }] : []),
+    ...(yonetici ? [{ ad: "Raporlar", ikon: "rapor", git: () => git(ekranRaporlar) }, { ad: "Kullanıcılar", ikon: "kullanicilar", git: () => git(ekranKullanicilar) }] : []),
     { ad: "Ayarlar", ikon: "ayarlar", git: () => git(ekranAyarlar) },
   ];
 
@@ -596,6 +597,146 @@ function ekranRaporlar() {
     h("div", { class: "sayfa" }, ustAlan, icerik));
 }
 
+// ---------------------------------------------------------------- Kullanıcılar (yönetici)
+// Web'de biber yoktur: kullanıcı ekleme ve şifre sıfırlama telefondaki uygulamadan yapılır. Rol, yerleşke ve silme burada.
+function ekranKullanicilar() {
+  const o = durum.oturum;
+  const icerik = h("div", { class: "kolon" });
+  const mesajYeri = h("div", { class: "kolon" });
+  let satirlar = [];
+  let arama = "";
+
+  const mesaj = (tur, metin) => mesajYeri.replaceChildren(metin ? bant(tur, metin) : "");
+
+  const yukle = async () => {
+    icerik.replaceChildren(yukleniyor("Kullanıcılar yükleniyor…"));
+    try {
+      if (!D.personelListesi().length) await D.personelGetir(o).catch(() => {});
+      satirlar = await KU.listele(o);
+      listeCiz();
+    } catch (e) {
+      icerik.replaceChildren(bant("hata", O.hataMetni(e, "Kullanıcı listesi")), buton("Yeniden dene", "ikincil", yukle, "yenile"));
+    }
+  };
+
+  /** Yazma işlemi: kaydedilirken listeyi gizler, bitince taze listeyi yükler. */
+  const calistir = async (islem, basari) => {
+    mesaj();
+    icerik.replaceChildren(yukleniyor("Kaydediliyor…"));
+    let hata = null;
+    try { await islem(); } catch (e) { hata = O.hataMetni(e, "İşlem"); }
+    await yukle();
+    if (hata) mesaj("hata", hata); else mesaj("basari", basari);
+  };
+
+  const rolDiyalogu = (s) => {
+    const yeni = s.yonetici ? "personel" : "yonetici";
+    diyalog({
+      baslik: "Rol değiştirilsin mi?", ikonAd: "yonetici",
+      metin: `${s.meta.ad} şu an ${s.yonetici ? "yönetici" : "personel"}. ${yeni === "yonetici" ? "Yönetici olursa her yerleşkeye FM girebilir, rapor görür ve kullanıcıları yönetir." : "Personel olursa yalnızca kendi yerleşkesine FM girebilir; rapor ve kullanıcı yönetimi kapanır."}`,
+      eylemler: [{ metin: yeni === "yonetici" ? "Yönetici yap" : "Personel yap", tur: "ana", islem: () => calistir(() => KU.rolDegistir(o, s, yeni), `${s.meta.ad} artık ${yeni === "yonetici" ? "yönetici" : "personel"}.`) }, { metin: "Vazgeç", tur: "ikincil" }],
+    });
+  };
+
+  const yerleskeDiyalogu = (s) => {
+    const y = KU.satirYerleskesi(s, D.personelListesi());
+    const sec = (deger, basari) => () => calistir(async () => {
+      await KU.yerleskeAta(o, s, deger);
+      if (s.kayit.h.toLowerCase() === o.h.toLowerCase()) { o.metaYerleske = deger; O.oturumYaz(o); }
+    }, basari);
+    diyalog({
+      baslik: "Yerleşke ata", ikonAd: "yerleske",
+      metin: [`${s.meta.ad} · şu an: ${y.yerleske ? y.yerleske + (y.kaynak === "ATANMIS" ? " (atanmış)" : " (personel listesinden)") : "tanımsız"}`, "Otomatik seçilirse yerleşke personel listesinden (sicile göre) bulunur."],
+      eylemler: [
+        { metin: "M2", tur: "ikincil", islem: sec("M2", `${s.meta.ad} → M2 olarak atandı.`) },
+        { metin: "M7", tur: "ikincil", islem: sec("M7", `${s.meta.ad} → M7 olarak atandı.`) },
+        { metin: "Otomatik (personel listesinden)", tur: "ikincil", islem: sec(null, `${s.meta.ad} için atama kaldırıldı; yerleşke personel listesinden bulunur.`) },
+        { metin: "Vazgeç", tur: "metin" },
+      ],
+    });
+  };
+
+  const silDiyalogu = (s) => diyalog({
+    baslik: "Kullanıcı silinsin mi?",
+    metin: [`${s.meta?.ad ?? "Bu kayıt"}${s.meta ? " (" + s.meta.kullanici + ")" : ""} listeden çıkarılır ve bir daha giriş yapamaz.`, "Kişinin cihazındaki oturum kapanır. Teknik bilgisi olan biri token'ı saklamış olabilir; tam iptal için PC'den token yenilenmeli."],
+    eylemler: [{ metin: "Sil", tur: "tehlike", ikon: "sil", islem: () => calistir(() => KU.sil(o, s), "Kullanıcı silindi.") }, { metin: "Vazgeç", tur: "ikincil" }],
+  });
+
+  const kart = (s) => {
+    const ben = String(s.kayit.h).toLowerCase() === String(o.h).toLowerCase();
+    const y = KU.satirYerleskesi(s, D.personelListesi());
+    const ad = s.meta?.ad ?? "Bilgisi okunamadı";
+    const kaynakMetni = { ATANMIS: "atanmış", LISTEDEN: "listeden", TANIMSIZ: "tanımsız" }[y.kaynak];
+    return h("div", { class: "kart " + (y.yerleske || "").toLowerCase() },
+      h("div", { class: "satir ust-hiza" }, basHarf(ad),
+        h("div", { class: "kolon-dar" }, h("div", { class: "baslik-s" }, ad, ben ? " (siz)" : ""), h("div", { class: "ikincil rakam" }, s.meta ? "Sicil: " + s.meta.kullanici : "Kullanıcı bilgisi yok (eski kayıt)")),
+        h("span", { class: "bosluk" }), y.yerleske ? hat(y.yerleske, 40) : null),
+      h("div", { class: "satir chip-satiri" },
+        s.meta ? h("span", { class: "cip " + (s.yonetici ? "ana" : "") }, ikon(s.yonetici ? "yonetici" : "personel-kask"), s.yonetici ? "Yönetici" : "Personel") : null,
+        h("span", { class: "cip" }, y.yerleske ? `${y.yerleske} · ${kaynakMetni}` : "Yerleşke tanımsız"),
+        s.durum === KU.DURUM.ILK_GIRIS ? h("span", { class: "cip uyari" }, "İlk giriş bekliyor") : null,
+        s.durum === KU.DURUM.SURESI_DOLDU ? h("span", { class: "cip hata" }, "Geçici şifre süresi doldu") : null),
+      s.meta ? h("div", { class: "satir eylem-satiri" },
+        ben ? null : buton(s.yonetici ? "Personel yap" : "Yönetici yap", "ikincil btn-kucuk", () => rolDiyalogu(s), "yonetici"),
+        buton("Yerleşke", "ikincil btn-kucuk", () => yerleskeDiyalogu(s), "yerleske"),
+        ben ? null : buton("Sil", "tehlike btn-kucuk", () => silDiyalogu(s), "sil")) : null);
+  };
+
+  const listeCiz = () => {
+    const sorgu = R.aramaNormal(arama);
+    const gorunen = satirlar.filter((s) => !sorgu || R.aramaNormal(s.meta?.ad ?? "").includes(sorgu) || R.aramaNormal(s.meta?.kullanici ?? "").includes(sorgu));
+    const yon = satirlar.filter((s) => s.yonetici).length;
+    icerik.replaceChildren(
+      h("div", { class: "ikincil" }, `${satirlar.length} kullanıcı · ${yon} yönetici · ${satirlar.length - yon} personel`),
+      ...(gorunen.length ? gorunen.map(kart) : [h("p", { class: "ikincil" }, "Eşleşen kullanıcı yok.")]));
+  };
+
+  const ara = h("input", { id: "kara", type: "search", placeholder: "Ad veya sicil ara", autocomplete: "off", autocapitalize: "off", spellcheck: "false", oninput: (e) => { arama = e.target.value; if (satirlar.length) listeCiz(); } });
+  yukle();
+  return h("div", null, ustCubuk("Kullanıcılar", geri, h("button", { type: "button", class: "ust-btn", "aria-label": "Yenile", onclick: yukle }, ikon("yenile"))),
+    h("div", { class: "sayfa" },
+      bant("bilgi", "Kullanıcı ekleme ve şifre sıfırlama telefondaki FM Mesai uygulamasından yapılır; webde geçici şifre oluşturulamaz."),
+      mesajYeri, alan("Ara", ara, "ara", "kara"), icerik));
+}
+
+// ---------------------------------------------------------------- sürüm / güncelleme (web: sayfa yayınlandığında kendiliğinden güncellenir)
+/** Yayındaki config.js'ten güncel SURUM'u okur (önbelleksiz). Yayındaki sürüm null ise okunamamıştır. */
+async function yayindakiSurum() {
+  const r = await fetch("config.js", { cache: "no-store" });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const m = /SURUM\s*=\s*"([^"]+)"/.exec(await r.text());
+  return m ? m[1] : null;
+}
+
+/** Tarayıcıdaki önbelleği ve service worker'ı temizleyip sayfayı yeniler. */
+async function yenidenYukle() {
+  try {
+    if ("serviceWorker" in navigator) for (const k of await navigator.serviceWorker.getRegistrations()) await k.unregister();
+    if (window.caches) for (const a of await caches.keys()) await caches.delete(a);
+  } catch (e) { /* yine de yenile */ }
+  location.reload();
+}
+
+function guncellemeAlani() {
+  const sonuc = h("div", { class: "kolon" });
+  const dugme = buton("Güncellemeyi denetle", "ikincil", async () => {
+    dugme.mesgul(true, "Denetleniyor…");
+    try {
+      const yeni = await yayindakiSurum();
+      if (yeni && yeni !== SURUM) {
+        sonuc.replaceChildren(bant("uyari", `Yeni sürüm var: ${yeni} (şu an ${SURUM}).`), buton("Şimdi yenile", "ana", yenidenYukle, "yenile"));
+      } else {
+        sonuc.replaceChildren(bant("basari", "Güncelsiniz."));
+      }
+    } catch (e) {
+      sonuc.replaceChildren(bant("hata", "Sürüm denetlenemedi. İnternet bağlantınızı kontrol edin."));
+    }
+    dugme.mesgul(false);
+  }, "yenile");
+  return h("div", { class: "kolon" }, dugme, sonuc,
+    h("div", { class: "ikincil" }, "Web sürümü yayınlandığında her açılışta kendiliğinden güncellenir. Eski ekran görüyorsanız yukarıdaki düğmeyi kullanın. Android uygulamasının güncellemesi uygulamanın kendi ekranından yapılır."));
+}
+
 // ---------------------------------------------------------------- Ayarlar
 function ekranAyarlar() {
   const o = durum.oturum;
@@ -608,7 +749,7 @@ function ekranAyarlar() {
     h("div", { class: "sayfa" },
       h("div", { class: "kart" }, h("div", { class: "satir" }, basHarf(o.ad), h("div", null, h("div", { class: "baslik-s" }, o.ad), h("div", { class: "ikincil rakam" }, "Kullanıcı adı: ", o.kullanici))),
         h("div", { class: "satir" }, h("span", { class: "cip " + (yonetici ? "ana" : "") }, ikon(yonetici ? "yonetici" : "personel-kask"), yonetici ? "Yönetici" : "Personel"))),
-      h("div", { class: "kart" }, h("div", { class: "baslik-s" }, "Hakkında"), h("div", { class: "ikincil rakam" }, "FM Mesai web sürümü ", SURUM), h("div", { class: "ikincil" }, "Veriler Android uygulamasıyla aynı depoya yazılır; telefon ve web aynı kayıtları görür.")),
+      h("div", { class: "kart" }, h("div", { class: "baslik-s" }, "Hakkında"), h("div", { class: "ikincil rakam" }, "FM Mesai web sürümü ", SURUM), h("div", { class: "ikincil" }, "Veriler Android uygulamasıyla aynı depoya yazılır; telefon ve web aynı kayıtları görür."), guncellemeAlani()),
       buton("Şifre değiştir", "ikincil", () => git(ekranSifreDegistir), "anahtar"),
       buton("Oturumu kapat", "tehlike", cikis, "cikis")));
 }

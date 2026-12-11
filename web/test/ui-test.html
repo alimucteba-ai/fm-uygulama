@@ -21,6 +21,8 @@ const personel = { guncelleme: "2026-12-11T10:00:00+03:00", personel: [
 ] };
 const dosyalar = new Map(); // "kayitlar/2026-12/9460.json" -> {icerik, sha}
 window.SAHTE = { dosyalar, istekler: [] };
+// fm-ayar taklidi (Git Data API): kullanicilar.json yazılabilir; her yazma tek commit olarak SAHTE.ayar.commitler'e girer.
+const ayar = window.SAHTE.ayar = { kj: JSON.stringify(v2.kullanicilar), erisim: JSON.stringify(v2.erisim), head: "c1", blob: new Map(), agac: new Map(), commit: new Map([["c1", "t0"]]), agacDosya: new Map([["t0", {}]]), commitler: [], n: 1 };
 let shaNo = 1;
 const yanit = (govde, kod = 200) => new Response(typeof govde === "string" ? govde : JSON.stringify(govde), { status: kod });
 
@@ -29,15 +31,32 @@ window.fetch = async (url, secenek = {}) => {
   const bas = secenek.headers || {};
   window.SAHTE.istekler.push(`${yontem} ${u.host}${u.pathname}`);
   if (u.host === "raw.githubusercontent.com") {
-    if (u.pathname.endsWith("/kullanicilar.json")) return yanit(JSON.stringify(v2.kullanicilar));
-    if (u.pathname.endsWith("/erisim.enc")) return yanit(JSON.stringify(v2.erisim));
+    if (u.pathname.endsWith("/kullanicilar.json")) return yanit(ayar.kj);
+    if (u.pathname.endsWith("/erisim.enc")) return yanit(ayar.erisim);
     return yanit("", 404);
   }
   if (u.host !== "api.github.com") return yanit("", 404);
   let m;
   if ((m = u.pathname.match(/^\/repos\/[^/]+\/fm-ayar\/contents\/(.+)$/))) {
-    if (m[1] === "kullanicilar.json") return yanit(JSON.stringify(v2.kullanicilar));
-    if (m[1] === "erisim.enc") return yanit(JSON.stringify(v2.erisim));
+    if (m[1] === "kullanicilar.json") return yanit(ayar.kj);
+    if (m[1] === "erisim.enc") return yanit(ayar.erisim);
+    return yanit("", 404);
+  }
+  if ((m = u.pathname.match(/^\/repos\/[^/]+\/fm-ayar\/git\/(.+)$/))) {
+    const yol = m[1], g = secenek.body ? JSON.parse(secenek.body) : {};
+    if (bas.Authorization !== `Bearer ${TOKEN}`) return yanit({ message: "Bad credentials" }, 401);
+    if (yol === "ref/heads/main") return yanit({ object: { sha: ayar.head } });
+    if (yol.startsWith("commits/") && yontem === "GET") { const t = ayar.commit.get(yol.slice(8)); return t ? yanit({ tree: { sha: t } }) : yanit("", 404); }
+    if (yol === "blobs") { const id = "b" + ++ayar.n; ayar.blob.set(id, decodeURIComponent(escape(atob(g.content)))); return yanit({ sha: id }); }
+    if (yol === "trees") { const id = "t" + ++ayar.n; const f = {}; for (const e of g.tree) f[e.path] = ayar.blob.get(e.sha); ayar.agacDosya.set(id, f); return yanit({ sha: id }); }
+    if (yol === "commits") { const id = "c" + ++ayar.n; ayar.commit.set(id, g.tree); ayar.commit.set(id + ":mesaj", g.message); ayar.commit.set(id + ":ebeveyn", g.parents.length); return yanit({ sha: id }); }
+    if (yol === "refs/heads/main" && yontem === "PATCH") {
+      ayar.head = g.sha;
+      const f = ayar.agacDosya.get(ayar.commit.get(g.sha));
+      if (f["kullanicilar.json"]) ayar.kj = f["kullanicilar.json"];
+      ayar.commitler.push({ sha: g.sha, mesaj: ayar.commit.get(g.sha + ":mesaj"), ebeveyn: ayar.commit.get(g.sha + ":ebeveyn") });
+      return yanit({});
+    }
     return yanit("", 404);
   }
   if (/^\/repos\/[^/]+\/fm-veri\/git\/trees\/main$/.test(u.pathname)) {
