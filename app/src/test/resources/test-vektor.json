@@ -1,0 +1,27 @@
+{
+  "kullanici": "test.kullanici",
+  "sifre": "Test-1234!",
+  "kullanicilar": {
+    "surum": 1,
+    "kullanicilar": [
+      {
+        "h": "e3e75523bee3f86976e18c35328fedf6b0a58853dca63920480c6de49c44ff4a",
+        "salt": "+Rj3zfheNNS5DM/78LSH5w==",
+        "iter": 210000,
+        "iv": "e4USo/hlKGOxNdQF",
+        "ct": "7Awg22Q5bLnXBnUCDDrgjb/J4opvd0E9d9mpgsYgcNZ6c4FYvyfpo9smjl46aaFqzstTE9UeCfgzTO6ySZEkLPFax4efQFY6KdqglDNowENNv/KqoNqfdmTg4rRx1KPnj6RaTU6PL1diVIz8ZBG2F53m3OPVacJiPhjwly+VXTHXw/23EVnOyAhe"
+      }
+    ]
+  },
+  "erisim": {
+    "surum": 1,
+    "iv": "qLUu544wH6DnKZvn",
+    "ct": "vjg5NIfRKr1VgHbW6ooUb837yNCSFlVAGZJyYc8yqDWgLes2Cf3OWoPkxC1sZbv5DsdjehoiW0UtcSffbcRrgy/H+Qfg+ddtvGd/pvc="
+  },
+  "beklenen": {
+    "rol": "yonetici",
+    "ad": "Test Kullanıcı",
+    "token": "github_pat_TEST_SAHTE",
+    "veri_repo": "ornek/fm-veri"
+  }
+}

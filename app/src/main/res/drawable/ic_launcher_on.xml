@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Saat simgesi (108dp uyarlanabilir ikon ön katmanı, güvenli alan 66dp) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="@color/ikon_on"
+        android:pathData="M54,30A24,24 0,1 0,54 78A24,24 0,1 0,54 30ZM54,35A19,19 0,1 1,54 73A19,19 0,1 1,54 35Z" />
+    <path
+        android:fillColor="@color/ikon_on"
+        android:pathData="M51.5,40h5v13.2l9.3,5.4l-2.5,4.3l-11.8,-6.8z" />
+</vector>

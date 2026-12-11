@@ -1,0 +1,70 @@
+package tr.fmmesai.app.veri
+
+import android.content.Context
+import java.io.File
+
+/**
+ * Uygulamanın özel klasöründe önbellek ve çevrimdışı kuyruk. Kişisel veri cihaz dışına çıkmaz;
+ * oturum kapatılınca veya kullanıcı listeden çıkarılınca tamamı silinir.
+ */
+class YerelDepo(context: Context) {
+
+    private val kokDizin = File(context.filesDir, "fm")
+    private val onbellekDizin = File(kokDizin, "onbellek")
+    private val kuyrukDosyasi = File(kokDizin, "kuyruk.json")
+    private val prefs = context.getSharedPreferences("fm_ayarlar", Context.MODE_PRIVATE)
+
+    private fun guvenliAd(ad: String): String = ad.replace(Regex("[^A-Za-z0-9._-]"), "_")
+
+    @Synchronized
+    private fun yazAtomik(hedef: File, icerik: String) {
+        hedef.parentFile?.mkdirs()
+        val gecici = File(hedef.parentFile, hedef.name + ".tmp")
+        gecici.writeText(icerik, Charsets.UTF_8)
+        if (!gecici.renameTo(hedef)) {
+            hedef.delete()
+            gecici.renameTo(hedef)
+        }
+    }
+
+    fun onbellekYaz(ad: String, icerik: String) = yazAtomik(File(onbellekDizin, guvenliAd(ad)), icerik)
+
+    fun onbellekOku(ad: String): String? {
+        val f = File(onbellekDizin, guvenliAd(ad))
+        return if (f.exists()) f.readText(Charsets.UTF_8) else null
+    }
+
+    /** Ön eki tutan önbellek dosyalarının adları. */
+    fun onbellekAdlari(onEk: String): List<String> {
+        val ek = guvenliAd(onEk)
+        return onbellekDizin.listFiles()?.map { it.name }?.filter { it.startsWith(ek) && !it.endsWith(".tmp") } ?: emptyList()
+    }
+
+    fun kuyrukOku(): List<KuyrukOgesi> {
+        if (!kuyrukDosyasi.exists()) return emptyList()
+        return try {
+            fmJson.decodeFromString(KuyrukDosyasi.serializer(), kuyrukDosyasi.readText(Charsets.UTF_8)).ogeler
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun kuyrukYaz(ogeler: List<KuyrukOgesi>) {
+        yazAtomik(kuyrukDosyasi, fmJson.encodeToString(KuyrukDosyasi.serializer(), KuyrukDosyasi(ogeler)))
+    }
+
+    var sonYerleske: String
+        get() = prefs.getString("son_yerleske", "M2") ?: "M2"
+        set(v) = prefs.edit().putString("son_yerleske", v).apply()
+
+    /** Bu cihazda en son oturum açan kullanıcı (farklı kullanıcı girerse yerel veriler silinir). */
+    var sonKullanici: String?
+        get() = prefs.getString("son_kullanici", null)
+        set(v) = prefs.edit().putString("son_kullanici", v).apply()
+
+    /** Kullanıcıya ait tüm yerel veriyi siler (önbellek, kuyruk, ayarlar). */
+    fun hepsiniSil() {
+        kokDizin.deleteRecursively()
+        prefs.edit().clear().apply()
+    }
+}

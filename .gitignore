@@ -1,0 +1,18 @@
+# Gradle / Android derleme çıktıları
+build/
+.gradle/
+.kotlin/
+local.properties
+captures/
+*.apk
+*.aab
+
+# İmza anahtarları ve gizli dosyalar asla depoya girmez
+*.jks
+*.keystore
+*.p12
+
+# IDE
+.idea/
+*.iml
+.DS_Store

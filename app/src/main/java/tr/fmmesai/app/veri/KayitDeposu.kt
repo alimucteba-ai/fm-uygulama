@@ -1,0 +1,228 @@
+package tr.fmmesai.app.veri
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
+
+/** Ağdan veya önbellekten gelen veri. */
+data class Veri<T>(val deger: T, val cevrimdisi: Boolean = false, val hata: String? = null)
+
+enum class KaydetDurumu { GONDERILDI, SIRADA }
+
+data class KaydetSonucu(val durum: KaydetDurumu, val hata: String? = null)
+
+data class GonderimRaporu(val gonderilen: Int, val kalan: Int, val hata: String?)
+
+/**
+ * Veri deposu (fm-veri) işlemleri: personel, telafi türleri, kayıt dosyaları, çevrimdışı kuyruk.
+ * Yazma kuralları TASARIM §4: dosya başına kullanıcı, sha ile PUT, 409/422'de yeniden oku-birleştir
+ * (en çok 3 tekrar), yumuşak silme, commit mesajında isim yok.
+ */
+class KayitDeposu(
+    private val github: GitHubIstemci,
+    private val yerel: YerelDepo,
+    private val oturumSaglayici: () -> Oturum?,
+) {
+    private val kuyrukKilidi = Mutex()
+    private val _kuyruk = MutableStateFlow(yerel.kuyrukOku())
+    val kuyruk: StateFlow<List<KuyrukOgesi>> = _kuyruk.asStateFlow()
+
+    private fun oturum(): Oturum = oturumSaglayici() ?: throw IllegalStateException("Oturum açık değil")
+
+    private fun hataMetni(e: Throwable): String = when (e) {
+        is IOException -> "İnternet bağlantısı yok"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    /** Kapanan oturumdan sonra bellekteki kuyruğu diskle eşitler. */
+    fun yenidenYukle() {
+        _kuyruk.value = yerel.kuyrukOku()
+    }
+
+    // ------------------------------------------------------------------ personel ve ayarlar
+
+    suspend fun personelGetir(): Veri<List<Personel>> {
+        val o = oturum()
+        return try {
+            val d = github.dosyaOku(o.token, o.veriRepo, "personel.json")
+                ?: return Veri(onbellektenPersonel() ?: emptyList(), hata = "Personel listesi (personel.json) veri deposunda yok.")
+            val liste = fmJson.decodeFromString(PersonelDosyasi.serializer(), d.icerik).personel
+            yerel.onbellekYaz("personel.json", d.icerik)
+            Veri(liste)
+        } catch (e: Exception) {
+            val onbellek = onbellektenPersonel()
+            Veri(onbellek ?: emptyList(), cevrimdisi = true, hata = hataMetni(e))
+        }
+    }
+
+    private fun onbellektenPersonel(): List<Personel>? = yerel.onbellekOku("personel.json")?.let {
+        try {
+            fmJson.decodeFromString(PersonelDosyasi.serializer(), it).personel
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun onbellektenPersonelListesi(): List<Personel> = onbellektenPersonel() ?: emptyList()
+
+    suspend fun telafiTurleriGetir(): TelafiTurleri {
+        val o = oturum()
+        try {
+            val d = github.dosyaOku(o.token, o.veriRepo, "ayarlar/telafi-turleri.json")
+            if (d != null) {
+                val t = fmJson.decodeFromString(TelafiTurleri.serializer(), d.icerik)
+                if (t.tum.isNotEmpty() || t.sik.isNotEmpty()) {
+                    yerel.onbellekYaz("telafi-turleri.json", d.icerik)
+                    return t
+                }
+            }
+        } catch (e: Exception) {
+            // önbelleğe düş
+        }
+        return onbellektenTelafi()
+    }
+
+    fun onbellektenTelafi(): TelafiTurleri = yerel.onbellekOku("telafi-turleri.json")?.let {
+        try {
+            fmJson.decodeFromString(TelafiTurleri.serializer(), it).takeIf { t -> t.tum.isNotEmpty() || t.sik.isNotEmpty() }
+        } catch (e: Exception) {
+            null
+        }
+    } ?: TelafiVarsayilan.VARSAYILAN
+
+    // ------------------------------------------------------------------ kayıt okuma
+
+    private fun onbellekAdi(ay: String, kullanici: String) = "kayit_${ay}_$kullanici.json"
+
+    private fun kuyruktakiler(filtre: (Kayit) -> Boolean): List<Kayit> = _kuyruk.value.map { it.kayit }.filter(filtre)
+
+    /** Bir kullanıcının o aya ait kayıt dosyası (+ gönderilmemiş yerel değişiklikler). */
+    suspend fun kullaniciAyKayitlari(ay: String, kullanici: String): Veri<List<Kayit>> {
+        val o = oturum()
+        val bekleyen = kuyruktakiler { it.giren == kullanici && FmKurallari.ay(it.tarih) == ay }
+        return try {
+            val d = github.dosyaOku(o.token, o.veriRepo, FmKurallari.kayitYolu(ay, kullanici))
+            if (d != null) yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik)
+            Veri(FmKurallari.bindir(FmKurallari.kayitlariOku(d?.icerik), bekleyen))
+        } catch (e: Exception) {
+            val onbellek = FmKurallari.kayitlariOku(yerel.onbellekOku(onbellekAdi(ay, kullanici)))
+            Veri(FmKurallari.bindir(onbellek, bekleyen), cevrimdisi = true, hata = hataMetni(e))
+        }
+    }
+
+    /** Ay klasöründeki tüm kullanıcı dosyaları (yönetici raporu ve çakışma kontrolü). */
+    suspend fun ayTumKayitlari(ay: String): Veri<List<Kayit>> {
+        val o = oturum()
+        val bekleyen = kuyruktakiler { FmKurallari.ay(it.tarih) == ay }
+        return try {
+            val yollar = github.klasorListele(o.token, o.veriRepo, "kayitlar/$ay")
+            val dosyalar = coroutineScope {
+                yollar.map { yol -> async { yol to github.dosyaOku(o.token, o.veriRepo, yol) } }.awaitAll()
+            }
+            val tum = mutableListOf<Kayit>()
+            for ((yol, d) in dosyalar) {
+                if (d == null) continue
+                val kullanici = yol.substringAfterLast('/').removeSuffix(".json")
+                yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik)
+                tum += FmKurallari.kayitlariOku(d.icerik)
+            }
+            Veri(FmKurallari.bindir(tum, bekleyen))
+        } catch (e: Exception) {
+            val tum = yerel.onbellekAdlari("kayit_${ay}_").flatMap { ad ->
+                FmKurallari.kayitlariOku(yerel.onbellekOku(ad))
+            }
+            Veri(FmKurallari.bindir(tum, bekleyen), cevrimdisi = true, hata = hataMetni(e))
+        }
+    }
+
+    /** Çakışma kontrolü için karşılaştırma kümesi: yönetici tüm dosyalar, personel kendi dosyası. */
+    suspend fun cakismaKontrolu(yeni: Kayit): List<Kayit> {
+        val o = oturum()
+        val ay = FmKurallari.ay(yeni.tarih)
+        val mevcut = if (o.yonetici) ayTumKayitlari(ay).deger else kullaniciAyKayitlari(ay, o.kullanici).deger
+        return FmKurallari.cakisanlar(yeni, mevcut)
+    }
+
+    // ------------------------------------------------------------------ yazma ve kuyruk
+
+    private suspend fun kuyrugaEkle(kayit: Kayit, islem: String, yapan: String) = kuyrukKilidi.withLock {
+        val liste = _kuyruk.value.toMutableList()
+        val sira = liste.indexOfFirst { it.kayit.id == kayit.id }
+        if (sira >= 0) {
+            val onceki = liste[sira].islem
+            // Henüz gönderilmemiş yeni kayıt düzenlenirse hâlâ "ekle"dir; silme her zaman "sil".
+            val yeniIslem = if (onceki == "ekle" && islem == "guncelle") "ekle" else islem
+            liste[sira] = KuyrukOgesi(yeniIslem, kayit, yapan)
+        } else {
+            liste += KuyrukOgesi(islem, kayit, yapan)
+        }
+        yerel.kuyrukYaz(liste)
+        _kuyruk.value = liste
+    }
+
+    /** Kaydı kuyruğa alır ve hemen göndermeyi dener. */
+    suspend fun kaydet(kayit: Kayit, islem: String): KaydetSonucu {
+        val o = oturum()
+        kuyrugaEkle(kayit, islem, o.kullanici)
+        val rapor = kuyruguGonder()
+        val hala = _kuyruk.value.any { it.kayit.id == kayit.id }
+        return if (hala) KaydetSonucu(KaydetDurumu.SIRADA, rapor.hata) else KaydetSonucu(KaydetDurumu.GONDERILDI)
+    }
+
+    /** Bekleyen tüm kayıtları göndermeyi dener. Ağ hatasında durur. */
+    suspend fun kuyruguGonder(): GonderimRaporu {
+        if (oturumSaglayici() == null) return GonderimRaporu(0, _kuyruk.value.size, null)
+        return kuyrukKilidi.withLock {
+            var gonderilen = 0
+            var sonHata: String? = null
+            for (oge in _kuyruk.value.toList()) {
+                try {
+                    tekGonder(oge)
+                    val kalan = _kuyruk.value.filterNot { it.kayit.id == oge.kayit.id }
+                    yerel.kuyrukYaz(kalan)
+                    _kuyruk.value = kalan
+                    gonderilen++
+                } catch (e: IOException) {
+                    sonHata = "İnternet bağlantısı yok"
+                    break
+                } catch (e: HttpHatasi) {
+                    sonHata = e.message
+                    if (e.kod == 401 || e.kod == 403) break
+                } catch (e: Exception) {
+                    sonHata = hataMetni(e)
+                }
+            }
+            GonderimRaporu(gonderilen, _kuyruk.value.size, sonHata)
+        }
+    }
+
+    private suspend fun tekGonder(oge: KuyrukOgesi) {
+        val o = oturum()
+        val kayit = oge.kayit
+        val yol = FmKurallari.kayitYolu(kayit)
+        val mesaj = "FM: ${oge.yapan} ${kayit.tarih} ${kayit.sicil} ${oge.islem}"
+        var tekrar = 0
+        while (true) {
+            val mevcut = github.dosyaOku(o.token, o.veriRepo, yol)
+            val birlesim = FmKurallari.birlestir(mevcut?.icerik, kayit.giren, kayit)
+            if (!birlesim.degisti) {
+                mevcut?.let { yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), it.icerik) }
+                return
+            }
+            try {
+                github.dosyaYaz(o.token, o.veriRepo, yol, birlesim.json, mevcut?.sha, mesaj)
+                yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), birlesim.json)
+                return
+            } catch (e: CakismaHatasi) {
+                tekrar++
+                if (tekrar > 3) throw HttpHatasi(e.kod, "Kayıt dosyası 3 denemede güncellenemedi (çakışma). Daha sonra tekrar denenecek.")
+            }
+        }
+    }
+}

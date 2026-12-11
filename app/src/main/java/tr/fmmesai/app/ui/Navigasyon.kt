@@ -1,0 +1,123 @@
+package tr.fmmesai.app.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import tr.fmmesai.app.veri.Oturum
+
+private object Rota {
+    const val ANA = "ana"
+    const val PERSONEL = "personel"
+    const val FM = "fm"
+    const val SONUC = "sonuc"
+    const val KAYITLARIM = "kayitlarim"
+    const val RAPOR = "rapor"
+    const val AYARLAR = "ayarlar"
+}
+
+@Composable
+fun UygulamaKoku(vm: AnaViewModel) {
+    val durum by vm.durum.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        vm.mesajlar.collect { snackbar.showSnackbar(it) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        when (val d = durum) {
+            is UygulamaDurumu.Yukleniyor -> YukleniyorKutusu("Oturum denetleniyor…")
+            is UygulamaDurumu.Giris -> GirisEkrani(vm, d.mesaj)
+            is UygulamaDurumu.Hazir -> AnaNavigasyon(vm, d.oturum)
+        }
+        SnackbarHost(
+            snackbar,
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .imePadding(),
+        )
+    }
+}
+
+@Composable
+private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
+    val nav = rememberNavController()
+    NavHost(navController = nav, startDestination = Rota.ANA) {
+        composable(Rota.ANA) {
+            AnaEkran(
+                vm = vm,
+                oturum = oturum,
+                yerleskeSecildi = { y ->
+                    vm.yerleskeSec(y)
+                    nav.navigate(Rota.PERSONEL)
+                },
+                kayitlarimaGit = { nav.navigate(Rota.KAYITLARIM) },
+                raporaGit = { nav.navigate(Rota.RAPOR) },
+                ayarlaraGit = { nav.navigate(Rota.AYARLAR) },
+            )
+        }
+        composable(Rota.PERSONEL) {
+            PersonelEkrani(
+                vm = vm,
+                geri = { nav.popBackStack() },
+                personelSecildi = { p ->
+                    vm.yeniKayitBaslat(p)
+                    nav.navigate(Rota.FM)
+                },
+            )
+        }
+        composable(Rota.FM) {
+            FmGirisEkrani(
+                vm = vm,
+                geri = { nav.popBackStack() },
+                bitti = {
+                    nav.navigate(Rota.SONUC) {
+                        popUpTo(Rota.FM) { inclusive = true }
+                    }
+                },
+            )
+        }
+        composable(Rota.SONUC) {
+            SonucEkrani(
+                vm = vm,
+                devam = { nav.popBackStack() },
+                anaSayfa = { nav.popBackStack(Rota.ANA, inclusive = false) },
+            )
+        }
+        composable(Rota.KAYITLARIM) {
+            KayitlarimEkrani(
+                vm = vm,
+                geri = { nav.popBackStack() },
+                duzenle = { k ->
+                    vm.duzenlemeBaslat(k)
+                    nav.navigate(Rota.FM)
+                },
+            )
+        }
+        composable(Rota.RAPOR) {
+            RaporEkrani(
+                vm = vm,
+                geri = { nav.popBackStack() },
+                duzenle = { k ->
+                    vm.duzenlemeBaslat(k)
+                    nav.navigate(Rota.FM)
+                },
+            )
+        }
+        composable(Rota.AYARLAR) {
+            AyarlarEkrani(vm = vm, oturum = oturum, geri = { nav.popBackStack() })
+        }
+    }
+}
