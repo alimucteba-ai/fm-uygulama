@@ -1,4 +1,4 @@
-# FM Mesai — Android uygulaması tasarım belgesi (v1)
+# FM Mesai — Android uygulaması tasarım belgesi (v2)
 
 > Sahibi: "Fazla mesai Android uygulaması" oturumu (proje yöneticisi). Bu belge tüm alt oturumlar için **tek doğru kaynaktır**.
 > Değişiklik gerekiyorsa kendi başına değiştirme; proje yöneticisi oturuma bildir.
@@ -13,58 +13,79 @@ KVKK: Kullanıcı 2026-12-11'de personel adı + sicil + FM bilgisinin GitHub **�
 
 | Bileşen | Yer | Görünürlük | İçerik |
 |---|---|---|---|
-| Uygulama deposu `fm-uygulama` | GitHub `<sahip>/fm-uygulama`, yerelde `F:\SAP Kontrol\fm-uygulama\` | **Herkese açık** (APK indirme linki giriş gerektirmesin diye) | Android kaynak kodu, GitHub Actions, Releases (APK), `config/kullanicilar.json`, `config/erisim.enc` (şifreli) |
+| Uygulama deposu `fm-uygulama` | GitHub `<sahip>/fm-uygulama`, yerelde `F:\SAP Kontrol\fm-uygulama\` | **Herkese açık** (APK indirme linki giriş gerektirmesin diye) | Android kaynak kodu, GitHub Actions, Releases (APK). (v1'deki `config/` v2'de `fm-ayar`'a taşınır) |
 | Veri deposu `fm-veri` | GitHub `<sahip>/fm-veri`, yerelde `F:\SAP Kontrol\veri\fm-veri\` | **Özel** | `personel.json`, `ayarlar/telafi-turleri.json`, `kayitlar/YYYY-MM/<kullanici>.json` |
 | PC script'leri | `F:\SAP Kontrol\scriptler\fm-app\` | yerel | kullanıcı ekleme/silme, personel yükleme, FM çekme (CSV) |
+| Ayar deposu `fm-ayar` | GitHub `<sahip>/fm-ayar`, yerelde `F:\SAP Kontrol\veri\fm-ayar\` | **Herkese açık**, tek commit'lik geçmiş | `kullanicilar.json`, `erisim.enc` (şifreli; kişisel veri düz metin yok) |
 | Gizli dosyalar | `F:\SAP Kontrol\fm-gizli\` | yerel, hiçbir depoya girmez | APK imza anahtarı (keystore), kullanıcı türetilmiş anahtarları |
 
 APK indirme linki (her sürümde aynı): `https://github.com/<sahip>/fm-uygulama/releases/latest/download/fm-mesai.apk`
 
-## 3. Kimlik doğrulama ve erişim (sunucusuz)
-GitHub'da sunucu yok; uygulama veri deposuna bir **fine-grained PAT** ile erişir (yalnızca `fm-veri`, Contents: Read and write). Bu token APK'nın içine **gömülmez**; kullanıcının şifresiyle çözülen şifreli dosyalarda durur. Şifreyi bilmeyen biri APK'yı açsa da veriye ulaşamaz.
+## 3. Kimlik doğrulama ve erişim (sunucusuz) — v2 (2026-12-11)
+GitHub'da sunucu yok. Uygulama bir **fine-grained PAT** ile çalışır: `fm-veri` (özel) + `fm-ayar` (açık) depolarında yalnızca Contents: Read and write. Token APK'ya **gömülmez**; K (ana anahtar) ile şifreli `erisim.enc` içindedir; K da her kullanıcının şifresiyle şifrelidir. `fm-uygulama` (kod) deposuna token'ın yazma yetkisi **yoktur** (kod/APK değiştirilemesin diye).
 
-### 3.1 Dosyalar (herkese açık depoda, `config/`)
-`config/kullanicilar.json`
+**Kullanıcı kararları (2026-12-11):** kullanıcı adı = sicil no; **ilk şifre ve sıfırlanan şifre = sicil no**; ilk girişte kişi kendi şifresini belirler; uygulamadan şifre değiştirilir; **yönetici uygulamadan kullanıcı ekler, şifre sıfırlar, rol değiştirir, kullanıcı siler**.
+Kullanıcıya açıklanan risk: geçici (sicil) şifreli kayıt herkese açık depodadır. Azaltma önlemleri: (a) **biber**: geçici anahtar türetmede APK'ya derlemede gömülen gizli değer kullanılır, yalnız açık depoyu okuyan çözemez; (b) geçici kayıt **7 gün** sonra geçersizdir; (c) `fm-ayar` **tek commit'lik geçmiş** tutar (her yazmada geçmiş silinir, eski kayıtlar kalmaz). Kalan risk: APK'yı tersine mühendislikle açıp biberi bulan ve geçici kaydı süresi içinde yakalayan biri token'a, oradan özel depodaki personel verisine ulaşabilir; pencere her ekleme/sıfırlamada yeniden açılır. **Bu kalan risk kullanıcı tarafından kabul edildi, 2026-12-11.** (Alternatif olan 10 karakterlik rastgele kod önerildi, kullanıcı sicili tercih etti; değiştirmek için yalnızca geçici şifre üretim fonksiyonu değişir.)
+
+### 3.1 Dosyalar (`fm-ayar` deposu, herkese açık, kök dizin)
+`kullanicilar.json`
 ```json
 {
-  "surum": 1,
+  "surum": 2,
   "kullanicilar": [
-    { "h": "<hex sha256('fm:' + kullanici_adi.trim().lowercase(Locale.ROOT))>",
-      "salt": "<base64 16 bayt>", "iter": 210000,
-      "iv": "<base64 12 bayt>", "ct": "<base64 AES-GCM şifreli metin + 16 bayt etiket>" }
+    { "h": "<hex sha256('fm:' + kullanici_adi_normal)>",
+      "salt": "<b64 16>", "iter": 210000, "iv": "<b64 12>", "ct": "<b64>",
+      "gecici": false,
+      "son_gecerlilik": null,
+      "meta_iv": "<b64 12>", "meta": "<b64>",
+      "guncelleme": "2026-12-11T15:00:00+03:00" }
   ]
 }
 ```
-`ct` çözülünce (UTF-8 JSON):
-```json
-{ "kullanici": "ali.veli", "ad": "Ali Veli", "rol": "yonetici", "K": "<base64 32 bayt ana anahtar>" }
-```
-`rol`: `"yonetici"` (şef / ekip lideri: FM girer + aylık rapor + herkesin kaydını düzenler) veya `"personel"` (FM girer, yalnızca kendi kayıtlarını görür/düzenler).
+- `ct` çözülünce: `{"kullanici":"9459","K":"<b64 32 bayt>"}` (v1'deki `ad`/`rol` alanları varsa yok sayılır).
+- `meta` = AES-GCM(K, `{"kullanici":"9459","ad":"Örnek Yönetici","rol":"yonetici"}`). **Rol ve ad için tek doğru kaynak meta'dır** (yönetici, kullanıcının şifresini bilmeden rolü değiştirebilsin diye). Uygulama her açılışta meta'yı K ile çözer ve rolü oradan alır.
+- `gecici: true` → `ct` geçici anahtarla şifrelidir; `son_gecerlilik` ISO zaman (oluşturma + 7 gün). Süre geçmişse giriş reddedilir: "Geçici şifrenin süresi doldu, yöneticinize şifre sıfırlatın."
 
-`config/erisim.enc`
-```json
-{ "surum": 1, "iv": "<base64 12 bayt>", "ct": "<base64>" }
-```
-`ct` = AES-256-GCM(anahtar = K, düz metin = `{"token":"github_pat_...","veri_repo":"<sahip>/fm-veri"}`).
+`erisim.enc` — `{ "surum": 1, "iv": "<b64>", "ct": "<b64>" }`, ct = AES-GCM(K, `{"token":"github_pat_...","veri_repo":"<sahip>/fm-veri","ayar_repo":"<sahip>/fm-ayar"}`).
 
-### 3.2 Kripto (Android ve Python birebir aynı)
-- Kullanıcı anahtarı: `PBKDF2WithHmacSHA256(sifre UTF-8, salt, iter=210000, 256 bit)`
-- Şifreleme: `AES/GCM/NoPadding`, 12 bayt IV, 128 bit etiket, AAD yok. `ct` = şifreli metin‖etiket (Java/`cryptography` AESGCM varsayılanı).
-- Base64: standart, dolgulu (`=`), satır sonu yok (Android: `Base64.NO_WRAP`).
-- Kullanıcı adı karşılaştırması: `trim()` + `lowercase(Locale.ROOT)`; Türkçe İ/ı sorunu olmasın diye kullanıcı adları yalnızca `[a-z0-9._]`.
-- Test vektörü: `fm-uygulama/app/src/test/resources/test-vektor.json` (Python script üretir, Android birim testi çözer).
+### 3.2 Kripto
+- Kalıcı şifre anahtarı: `PBKDF2WithHmacSHA256(sifre UTF-8, salt, 210000, 256 bit)`
+- **Geçici şifre anahtarı:** aynı PBKDF2, parola malzemesi = `"fm-gecici:" + BIBER + ":" + gecici_sifre`. Geçici şifre tek fonksiyonda üretilir (`GeciciSifre.uret` / `gecici_sifre_uret`); = sicil (kullanıcı kararı, Yönetim oturumunda risk açıklandıktan sonra yeniden teyit edildi, 2026-12-11). `BIBER` = 32 bayt rastgele değerin base64'ü; GitHub secret `FM_BIBER` → `BuildConfig.FM_BIBER`; PC'de `fm-gizli/biber.txt`. Kaynak kodda ve açık depoda **bulunmaz**.
+- AES-256-GCM, 12 bayt IV, 128 bit etiket, AAD yok; Base64 standart dolgulu, satır sonu yok.
+- `kullanici_adi_normal` = `trim()` + `lowercase(Locale.ROOT)`, yalnızca `[a-z0-9._]`.
+- Yeni şifre kuralı: en az 8 karakter, en az bir harf ve bir rakam, sicil numarasını içeremez.
+- Test vektörleri: `fm-uygulama/app/src/test/resources/test-vektor.json` (v1, kalıcı kayıt) + `test-vektor-v2.json` (geçici kayıt + meta + biber, Python üretir).
 
-### 3.3 Giriş akışı (uygulama)
-1. `https://raw.githubusercontent.com/<sahip>/fm-uygulama/main/config/kullanicilar.json?t=<zaman>` indirilir (önbelleğe de yazılır).
-2. `h` eşleşen kayıt bulunur → şifreyle anahtar türetilir → `ct` çözülür. Çözülemezse "Kullanıcı adı veya şifre hatalı".
-3. `erisim.enc` indirilir, K ile çözülür → token + veri deposu.
-4. K ve token cihazda **Android Keystore** ile şifrelenmiş olarak saklanır (bir daha şifre sorulmaz).
-5. Her açılışta `kullanicilar.json` tekrar kontrol edilir: kullanıcı listeden silinmişse oturum kapatılır ve yerel veriler silinir. `erisim.enc` K ile çözülemezse (anahtar değişmiş) yeniden giriş istenir.
+### 3.3 Giriş ve şifre akışları (uygulama)
+1. `https://raw.githubusercontent.com/<sahip>/fm-ayar/main/kullanicilar.json?t=<zaman>` ve `erisim.enc` indirilir (önbelleğe de yazılır). Raw önbelleği gecikirse API `GET /repos/<sahip>/fm-ayar/contents/...` (kimliksiz) ile tekrar denenir.
+2. Kayıt `h` ile bulunur. `gecici=true` ise: girilen şifre sicile eşit olmalı → geçici anahtarla çözülür → **"Yeni şifre belirle" ekranı zorunlu** (geri dönülemez) → yeni salt+anahtarla `ct` yeniden şifrelenir, `gecici=false`, `son_gecerlilik=null` → `fm-ayar`'a yazılır → devam.
+3. `gecici=false`: normal şifreyle çözülür.
+4. `erisim.enc` K ile çözülür → token. K, token, kullanıcı adı cihazda Android Keystore ile saklanır.
+5. Her açılışta `kullanicilar.json` kontrolü: kayıt silinmişse veya `ct` değişmiş ve cihazdaki K ile meta çözülemiyorsa (anahtar yenilendi) oturum kapatılır. Kayıt `gecici=true`'ya dönmüşse (şifre sıfırlandı) oturum kapatılır, ilk giriş akışı başlar.
+6. **Şifre değiştir** (Ayarlar): eski şifre + yeni şifre (2 kez) → doğrula → yeniden şifrele → yaz.
 
-### 3.4 Yetki iptali / token yenileme (PC script'i)
-- Token süresi dolunca: yeni token → `erisim.enc` aynı K ile yeniden şifrelenir. Kullanıcılara dokunulmaz.
-- Kullanıcı çıkarma: kaydı silinir **ve** yeni K üretilir; kalan kullanıcıların blob'ları `fm-gizli/kullanici-anahtarlari.json`'daki türetilmiş anahtarlarla yeniden şifrelenir; `erisim.enc` yeni K ile yazılır; tam güvenlik için token da yenilenir.
-- Not: Rol kısıtı (rapor yalnızca yönetici) uygulama tarafındadır; token tüm veri deposunu okuyabilir. Bu nedenle yalnızca güvenilen kişilere kullanıcı açılır.
+### 3.4 Yönetici ekranı: Kullanıcılar (yalnız `rol=yonetici`)
+- Liste: her kaydın meta'sı K ile çözülür → sicil, ad, rol, durum (Aktif / İlk giriş bekleniyor + son geçerlilik / Süresi doldu).
+- **Ekle:** personel listesinden seç (ya da sicil + ad elle) + rol → geçici kayıt (şifre = sicil, 7 gün). Aynı sicil varsa hata.
+- **Şifre sıfırla:** kayıt geçici kayıtla değiştirilir (şifre = sicil, 7 gün). Ekranda: "Kullanıcı adı ve geçici şifre: <sicil>. 7 gün içinde giriş yapıp yeni şifre belirlemeli."
+- **Rol değiştir:** yalnızca meta yeniden yazılır.
+- **Sil:** kayıt çıkarılır. Uyarı: "Kişinin cihazındaki oturum kapanır. Teknik bilgisi olan biri token'ı saklamış olabilir; tam iptal için PC'den token yenilenmeli."
+- Yönetici kendini silemez, kendi rolünü düşüremez; son yöneticiyi silme/düşürme engellenir.
+
+### 3.5 `fm-ayar`'a yazma (tek commit'lik geçmiş)
+Contents API **kullanılmaz** (geçmiş biriktirir). Git Data API:
+1. `GET /repos/{ayar_repo}/git/ref/heads/main` → mevcut commit sha (iyimser kilit için).
+2. Mevcut `kullanicilar.json` okunur, değişiklik **h** bazında uygulanır (başkasının kaydına dokunulmaz).
+3. Mevcut ağaçtaki **tüm dosyalar korunur** (`surum.json`, `README.md` dahil): değişen dosyalar için `POST git/blobs` → `POST git/trees` (base_tree = mevcut commit'in ağacı, yalnız değişen yollar) → `POST git/commits` (**parents: []**, mesaj `ayar: <işlem> <sicil>`) → `PATCH git/refs/heads/main` `{sha, force:true}`.
+4. PATCH öncesi ref yeniden okunur; 1. adımdaki sha'dan farklıysa (araya başka yazma girdi) baştan tekrarlanır (en çok 3 kez).
+PC script'i de aynı yöntemi kullanır.
+
+### 3.6 PC script'i
+- `ekle <sicil> --rol` → geçici kayıt (şifre sorulmaz). `sifre-sifirla <sicil>` → geçici kayıt. `rol <sicil> <rol>`, `sil <sicil>`, `listele` (meta'dan; yerel kayıt gerekmez).
+- `token-yenile`: yeni PAT → `erisim.enc` aynı K ile.
+- `anahtar-yenile` (tam iptal): yeni K + yeni token; **tüm kullanıcılar geçici kayda döner** (herkes sicil ile girip yeni şifre belirler). Türetilmiş anahtar saklama (`kullanici-anahtarlari.json`) v2'de kaldırılır.
+- `tasi-v2`: `fm-uygulama/config/` → `fm-ayar` taşıma; mevcut kullanıcılara meta eklenir (ad/rol v1 yerel kaydından), ct'ye dokunulmaz (eski `ad/rol` alanları zararsız).
+- Rol kısıtı uygulama tarafındadır; token tüm veri deposunu okuyabilir. Yalnızca güvenilen kişilere kullanıcı açılır.
 
 ## 4. Veri deposu biçimi (`fm-veri`, özel)
 
@@ -113,9 +134,15 @@ Kurallar:
 7. **Ayarlar / Hakkında** — sürüm, güncelleme kontrolü, oturumu kapat.
 
 Çevrimdışı: Kayıt gönderilemezse cihazda sıraya alınır, uygulama açılışında / bağlantı gelince gönderilir.
-Güncelleme: açılışta `GET https://api.github.com/repos/<sahip>/fm-uygulama/releases/latest`; `tag_name` (`v1.0.<n>`) içindeki `<n>` > `versionCode` ise "Yeni sürüm var" + indirme linki (yukarıdaki sabit link). Veriler GitHub'da olduğu için güncelleme veri kaybı yapmaz.
+Güncelleme uyarısı (v2, kullanıcı isteği): açılışta (ve günde en çok bir kez arka plana gelince) iki herkese açık, token'sız kaynak okunur:
+- En son sürüm: `GET https://api.github.com/repos/<sahip>/fm-uygulama/releases/latest` → `tag_name` `v1.0.<n>` → `n`.
+- Zorunlu alt sınır: `https://raw.githubusercontent.com/<sahip>/fm-ayar/main/surum.json` → `{"en_az_versionCode": 0, "not": "..."}` (yoksa 0 kabul edilir).
+- `versionCode < en_az_versionCode` → **kapatılamayan** pencere: "Bu sürüm artık kullanılamıyor. Güncel uygulamayı indirin." + not + [İndir]; FM girişi engellenir.
+- `versionCode < n` → pencere: "Yeni sürüm var (1.0.<n>). Güncel uygulamayı indirin." + [İndir] [Sonra]; "Sonra" o sürüm için 24 saat tekrar sorulmaz.
+- [İndir] → sabit linki tarayıcıda açar (`Intent.ACTION_VIEW`). İnternet yoksa / hata olursa sessizce geçilir.
+- `surum.json` PC'den `kullanici.py surum --en-az <n> --not "..."` ile yazılır (fm-ayar tek commit yöntemiyle). Actions'ın fm-ayar'a yazması gerekmez (en son sürüm Releases'ten gelir).
 
-## 6. Dışa aktarım biçimi (CSV) — ⏳ Yönetim oturumu onayı bekleniyor (HR-03 girdisi)
+## 6. Dışa aktarım biçimi (CSV) — ✅ Yönetim oturumu onayladı (HR-03 girdisi)
 Uygulamadaki "CSV dışa aktar" ve PC'deki `fm_cek.py` **aynı** biçimi üretir.
 - UTF-8 BOM, ayırıcı `;`, ondalık ayırıcı `,` (Türkçe Excel doğrudan açar).
 - Dosya adı: `FM-APP_<YYYY-MM>_<YYYY-MM-DD>.csv` (PC: `veri/ham/YYYY-MM/`).
@@ -144,7 +171,7 @@ Uygulamadaki "CSV dışa aktar" ve PC'deki `fm_cek.py` **aynı** biçimi üretir
 ## 7. Derleme ve yayın (GitHub Actions)
 - Kotlin + Jetpack Compose (Material 3), minSdk 26, targetSdk/compileSdk 35, paket `tr.fmmesai.app`, uygulama adı "FM Mesai".
 - Gradle wrapper yok; workflow `gradle/actions/setup-gradle` ile sabit Gradle sürümü kurar ve `gradle :app:assembleRelease` çalıştırır.
-- İmza: tek ve kalıcı keystore (aksi halde güncelleme kurulmaz). Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keystore yedeği `fm-gizli/`.
+- İmza: tek ve kalıcı keystore (aksi halde güncelleme kurulmaz). Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`, `FM_BIBER` (→ `BuildConfig.FM_BIBER`; yoksa derleme durur). Keystore yedeği `fm-gizli/`.
 - `versionCode = github.run_number`, `versionName = 1.0.<run_number>`. Depo sahibi derlemede `BuildConfig.GH_SAHIP` olarak (`github.repository_owner`) gömülür; veri deposu adı token dosyasından gelir.
 - Tetikleyici: `main`'e push (uygulama dosyaları) + elle çalıştırma. Çıktı: release `v1.0.<n>`, varlık adı **`fm-mesai.apk`**.
 - Gizli bilgi kaynak koda yazılmaz. `config/` dışındaki hiçbir dosyada kişisel veri olmaz.
