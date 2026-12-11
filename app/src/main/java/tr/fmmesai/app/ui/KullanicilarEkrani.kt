@@ -1,6 +1,9 @@
 package tr.fmmesai.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,11 +78,6 @@ private sealed interface KullaniciOnayi {
     data class YerleskeAta(val satir: KullaniciSatiri) : KullaniciOnayi
 }
 
-private fun kaynakMetni(k: YerleskeKurallari.Kaynak) = when (k) {
-    YerleskeKurallari.Kaynak.ATANMIS -> "atanmış"
-    YerleskeKurallari.Kaynak.LISTEDEN -> "listeden"
-    YerleskeKurallari.Kaynak.TANIMSIZ -> "tanımsız"
-}
 
 private fun rolMetni(rol: String?) = when (rol) {
     "yonetici" -> "Yönetici"
@@ -162,26 +160,14 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     }
 
     (onay as? KullaniciOnayi.YerleskeAta)?.let { o ->
-        val m = o.satir.meta
-        val listeden = m?.let { YerleskeKurallari.kullaniciYerleskesi(null, it.kullanici, personel.veri).yerleske }
-        FmDiyalog(
-            baslik = "Yerleşke ata",
-            onKapat = { onay = null },
-            ikon = R.drawable.ik_yerleske,
-            icerik = {
-                DiyalogMetni("${m?.ad} (${m?.kullanici}) hangi yerleşkeye FM girebilsin? Yalnız kullanıcı bilgisi (meta) yeniden yazılır.")
-                YerleskeSecenegi("Otomatik (listeden: ${listeden ?: "tanımsız"})", null, m?.yerleske == null) {
-                    onay = null
-                    vm.kullaniciYerleskeAta(o.satir, null)
-                }
-                for (y in YerleskeKurallari.YERLESKELER) {
-                    YerleskeSecenegi(y, y, YerleskeKurallari.normal(m?.yerleske) == y) {
-                        onay = null
-                        vm.kullaniciYerleskeAta(o.satir, y)
-                    }
-                }
+        YerleskeAtaDiyalogu(
+            satir = o.satir,
+            listeden = o.satir.meta?.let { YerleskeKurallari.kullaniciYerleskesi(null, it.kullanici, personel.veri).yerleske },
+            kapat = { onay = null },
+            kaydet = { y ->
+                onay = null
+                vm.kullaniciYerleskeAta(o.satir, y)
             },
-            butonlar = { FmButon("Vazgeç", onClick = { onay = null }, tur = ButonTuru.IKINCIL) },
         )
     }
 
@@ -261,6 +247,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KullaniciKarti(
     satir: KullaniciSatiri,
@@ -277,34 +264,39 @@ private fun KullaniciKarti(
             BasHarf(m?.ad ?: "?")
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    (m?.ad ?: "Eski kayıt (bilgi yok)") + if (ben) " (siz)" else "",
-                    style = MaterialTheme.typography.titleSmall,
-                )
+                // Ad satırı: ad (+ "(siz)") ve sonunda 28 dp hat rozeti (V3 §11.4).
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (m?.ad ?: "Eski kayıt (bilgi yok)") + if (ben) " (siz)" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    yerleske?.yerleske?.let {
+                        Spacer(Modifier.width(6.dp))
+                        HatRozeti(it, boyut = 28.dp)
+                    }
+                }
                 Text(
                     "Sicil ${m?.kullanici ?: "?"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Çip satırı: rol · durum · kaynak
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     RolCipi(m?.rol)
-                    yerleske?.yerleske?.let { HatRozeti(it, boyut = 28.dp) }
-                    if (yerleske != null) {
-                        DurumCipi(
-                            kaynakMetni(yerleske.kaynak),
-                            if (yerleske.kaynak == YerleskeKurallari.Kaynak.TANIMSIZ) CipTuru.UYARI else CipTuru.NOTR,
-                            ikon = R.drawable.ik_yerleske,
+                    when (satir.durum) {
+                        KullaniciDurumu.AKTIF -> DurumCipi("Aktif", CipTuru.BASARI, ikon = R.drawable.ik_onay)
+                        KullaniciDurumu.ILK_GIRIS_BEKLENIYOR -> DurumCipi(
+                            "İlk giriş bekleniyor · ${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"}",
+                            CipTuru.UYARI,
+                            ikon = R.drawable.ik_kum_saati,
                         )
+                        KullaniciDurumu.SURESI_DOLDU -> DurumCipi("Geçici şifrenin süresi doldu", CipTuru.HATA, ikon = R.drawable.ik_uyari)
                     }
-                }
-                when (satir.durum) {
-                    KullaniciDurumu.AKTIF -> DurumCipi("Aktif", CipTuru.BASARI, ikon = R.drawable.ik_onay)
-                    KullaniciDurumu.ILK_GIRIS_BEKLENIYOR -> DurumCipi(
-                        "İlk giriş bekleniyor · ${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"}",
-                        CipTuru.UYARI,
-                        ikon = R.drawable.ik_kum_saati,
-                    )
-                    KullaniciDurumu.SURESI_DOLDU -> DurumCipi("Geçici şifrenin süresi doldu", CipTuru.HATA, ikon = R.drawable.ik_uyari)
+                    if (yerleske != null) KaynakCipi(yerleske.kaynak, m?.rol)
                 }
             }
             Box {
@@ -317,6 +309,12 @@ private fun KullaniciKarti(
                         }
                     }
                     if (m != null) {
+                        MenuOgesi(R.drawable.ik_yerleske, "Yerleşke ata") {
+                            menu = false
+                            sec(KullaniciOnayi.YerleskeAta(satir))
+                        }
+                    }
+                    if (m != null) {
                         val yeniRol = if (m.rol == "yonetici") "personel" else "yonetici"
                         MenuOgesi(
                             if (yeniRol == "yonetici") R.drawable.ik_yonetici else R.drawable.ik_personel_kask,
@@ -325,12 +323,6 @@ private fun KullaniciKarti(
                         ) {
                             menu = false
                             sec(KullaniciOnayi.Rol(satir, yeniRol))
-                        }
-                    }
-                    if (m != null) {
-                        MenuOgesi(R.drawable.ik_yerleske, "Yerleşke ata") {
-                            menu = false
-                            sec(KullaniciOnayi.YerleskeAta(satir))
                         }
                     }
                     MenuOgesi(R.drawable.ik_sil, "Sil", enabled = !ben, tehlike = true) {
@@ -498,30 +490,87 @@ private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (Stri
     }
 }
 
-/** Yerleşke ata seçeneği: 56 dp, rozetli; seçili olan grafit dolu. */
+/** Kaynak çipi (V3 §11.4): listeden nötr; atanmış AnaKap; tanımsız personelde uyarı, yöneticide nötr. */
 @Composable
-private fun YerleskeSecenegi(metin: String, rozet: String?, secili: Boolean, onClick: () -> Unit) {
+private fun KaynakCipi(kaynak: YerleskeKurallari.Kaynak, rol: String?) {
+    when (kaynak) {
+        YerleskeKurallari.Kaynak.LISTEDEN -> DurumCipi("listeden", CipTuru.NOTR, ikon = R.drawable.ik_liste)
+        YerleskeKurallari.Kaynak.ATANMIS -> DurumCipi("atanmış", CipTuru.ANA_KAP, ikon = R.drawable.ik_duzenle)
+        YerleskeKurallari.Kaynak.TANIMSIZ ->
+            if (rol == "yonetici") {
+                DurumCipi("yerleşke tanımsız", CipTuru.NOTR, ikon = R.drawable.ik_yerleske)
+            } else {
+                DurumCipi("yerleşke tanımsız", CipTuru.UYARI, ikon = R.drawable.ik_uyari)
+            }
+    }
+}
+
+/**
+ * Yerleşke ata (V3 §11.4): seçenek yalnız işaretler; Kaydet (ana) / Vazgeç (ikincil) altta.
+ * Mevcut seçim ✓ ve 3 dp grafit kenarla gösterilir. "Otomatik" altında listedeki değer yazar.
+ */
+@Composable
+private fun YerleskeAtaDiyalogu(
+    satir: KullaniciSatiri,
+    listeden: String?,
+    kapat: () -> Unit,
+    kaydet: (String?) -> Unit,
+) {
+    val mevcut = YerleskeKurallari.normal(satir.meta?.yerleske)
+    var secim by remember { mutableStateOf(mevcut ?: OTOMATIK) }
+    FmDiyalog(
+        baslik = "Yerleşke ata",
+        onKapat = kapat,
+        ikon = R.drawable.ik_yerleske,
+        altBaslik = satir.meta?.let { "${it.ad} (${it.kullanici})" },
+        icerik = {
+            YerleskeSecenegi(
+                metin = "Otomatik (listeden)",
+                alt = if (listeden != null) "listede: $listeden" else "listede yok",
+                rozet = null,
+                secili = secim == OTOMATIK,
+            ) { secim = OTOMATIK }
+            for (y in YerleskeKurallari.YERLESKELER) {
+                YerleskeSecenegi(metin = y, alt = null, rozet = y, secili = secim == y) { secim = y }
+            }
+        },
+        butonlar = {
+            FmButon(
+                "Kaydet",
+                onClick = { kaydet(secim.takeIf { it != OTOMATIK }) },
+                ikon = R.drawable.ik_onay,
+                enabled = secim != (mevcut ?: OTOMATIK),
+            )
+            FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL)
+        },
+    )
+}
+
+private const val OTOMATIK = "Otomatik"
+
+/** Yerleşke seçeneği: 64 dp, tam genişlik; seçili olan ✓ ve 3 dp grafit kenar. */
+@Composable
+private fun YerleskeSecenegi(metin: String, alt: String?, rozet: String?, secili: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = Olcu.DokunmaEnAz),
+            .heightIn(min = Olcu.ButonYukseklik),
         shape = Kose.Kart,
-        color = if (secili) cs.primary else cs.surfaceVariant,
+        color = cs.surface,
+        border = if (secili) BorderStroke(3.dp, cs.primary) else BorderStroke(1.5.dp, FmTema.ek.kartKenar),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (rozet != null) {
                 HatRozeti(rozet, boyut = 32.dp)
                 Spacer(Modifier.width(10.dp))
             }
-            Text(
-                metin,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (secili) FmTema.ek.vurgu else cs.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            if (secili) Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = FmTema.ek.vurgu)
+            Column(Modifier.weight(1f)) {
+                Text(metin, style = MaterialTheme.typography.titleSmall)
+                if (alt != null) Text(alt, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            }
+            if (secili) Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = cs.primary)
         }
     }
 }
