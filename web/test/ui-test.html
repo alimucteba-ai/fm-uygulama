@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FM Mesai web: arayüz testi (sahte GitHub)</title>
+<link rel="stylesheet" href="../css/uygulama.css"></head>
+<body>
+<!-- GERÇEK GitHub'a hiç istek gitmez: fetch, test vektöründeki sahte kullanıcılarla bellek içi bir GitHub taklidiyle değiştirilir.
+     Kullanıcılar (test vektörü): 9460 / Kalici-1234 (personel), 9462 / V1-sifre9 (yönetici). Yerelde: depo kökünden
+     `python -m http.server 8765` → http://localhost:8765/web/test/ui-test.html -->
+<div id="uygulama"></div>
+<script type="module">
+const v2 = await (await fetch("../../app/src/test/resources/test-vektor-v2.json")).json();
+const b64 = (s) => btoa(unescape(encodeURIComponent(s)));
+const TOKEN = v2.erisim_beklenen.token;
+const personel = { guncelleme: "2026-12-11T10:00:00+03:00", personel: [
+  { sicil: "9460", ad: "SELİN DENEME", yerleske: "M7", aktif: true },
+  { sicil: "9462", ad: "AYŞE TEST", yerleske: "M2", aktif: true },
+  { sicil: "90017", ad: "DENİZ ÖRNEK", yerleske: "M2", aktif: true },
+  { sicil: "90022", ad: "BURAK PROVA", yerleske: "M7", aktif: true },
+  { sicil: "90031", ad: "İREM SAHTE", yerleske: "M7", aktif: true },
+  { sicil: "90040", ad: "EMRE PASİF", yerleske: "M2", aktif: false },
+] };
+const dosyalar = new Map(); // "kayitlar/2026-12/9460.json" -> {icerik, sha}
+window.SAHTE = { dosyalar, istekler: [] };
+let shaNo = 1;
+const yanit = (govde, kod = 200) => new Response(typeof govde === "string" ? govde : JSON.stringify(govde), { status: kod });
+
+window.fetch = async (url, secenek = {}) => {
+  const u = new URL(url), yontem = (secenek.method || "GET").toUpperCase();
+  const bas = secenek.headers || {};
+  window.SAHTE.istekler.push(`${yontem} ${u.host}${u.pathname}`);
+  if (u.host === "raw.githubusercontent.com") {
+    if (u.pathname.endsWith("/kullanicilar.json")) return yanit(JSON.stringify(v2.kullanicilar));
+    if (u.pathname.endsWith("/erisim.enc")) return yanit(JSON.stringify(v2.erisim));
+    return yanit("", 404);
+  }
+  if (u.host !== "api.github.com") return yanit("", 404);
+  let m;
+  if ((m = u.pathname.match(/^\/repos\/[^/]+\/fm-ayar\/contents\/(.+)$/))) {
+    if (m[1] === "kullanicilar.json") return yanit(JSON.stringify(v2.kullanicilar));
+    if (m[1] === "erisim.enc") return yanit(JSON.stringify(v2.erisim));
+    return yanit("", 404);
+  }
+  if (!(m = u.pathname.match(/^\/repos\/[^/]+\/fm-veri\/contents\/(.+)$/))) return yanit("", 404);
+  if (bas.Authorization !== `Bearer ${TOKEN}`) return yanit({ message: "Bad credentials" }, 401);
+  const yol = decodeURIComponent(m[1]);
+  if (yol === "personel.json") return yanit({ encoding: "base64", content: b64(JSON.stringify(personel)), sha: "p1" });
+  if (yontem === "PUT") {
+    const g = JSON.parse(secenek.body);
+    const var_ = dosyalar.get(yol);
+    if ((var_ && g.sha !== var_.sha) || (!var_ && g.sha)) return yanit({ message: "sha" }, 409);
+    const icerik = decodeURIComponent(escape(atob(g.content)));
+    const yeni = { icerik, sha: "s" + shaNo++ };
+    dosyalar.set(yol, yeni);
+    return yanit({ content: { sha: yeni.sha } });
+  }
+  if (dosyalar.has(yol)) { const d = dosyalar.get(yol); return yanit({ encoding: "base64", content: b64(d.icerik), sha: d.sha }); }
+  if (/^kayitlar\/\d{4}-\d{2}$/.test(yol)) {
+    const dizi = [...dosyalar.keys()].filter((k) => k.startsWith(yol + "/")).map((k) => ({ type: "file", path: k }));
+    return dizi.length ? yanit(dizi) : yanit("", 404);
+  }
+  return yanit("", 404);
+};
+sessionStorage.clear();
+await import("../js/app.js");
+</script></body></html>

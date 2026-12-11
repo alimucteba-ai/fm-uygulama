@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>FM Mesai web: kripto testi</title>
+<style>body{font:15px/1.5 system-ui;margin:20px}.ok{color:#1B6E3A}.x{color:#B3261E;font-weight:700}</style></head>
+<body><h1>Kripto testi (Android test vektörleri)</h1><pre id="s">çalışıyor…</pre>
+<!-- Yerelde: depo kökünden `python -m http.server 8765` → http://localhost:8765/web/test/kripto-test.html -->
+<script type="module">
+import * as K from "../js/kripto.js";
+const log = [];
+let hata = 0;
+const ok = (ad, kosul, ek = "") => { if (!kosul) hata++; log.push(`<span class="${kosul ? "ok" : "x"}">${kosul ? "OK " : "HATA"}</span> ${ad} ${ek}`); };
+const hataTuru = async (f) => { try { await f(); return "yok"; } catch (e) { return e.tur || e.message; } };
+
+try {
+  const v2 = await (await fetch("../../app/src/test/resources/test-vektor-v2.json")).json();
+  const v1 = await (await fetch("../../app/src/test/resources/test-vektor.json")).json();
+  const biber = v2.biber;
+  const simdi = new Date(v2.simdi);
+  const kj = JSON.stringify(v2.kullanicilar), ej = JSON.stringify(v2.erisim);
+
+  // 1) geçici anahtar türetme (PBKDF2, "fm-gecici:" + biber + ":" + şifre) — bit bit
+  const ga = v2.gecici_anahtar;
+  const a = await K.geciciAnahtar(biber, ga.gecici_sifre, K.b64Coz(ga.salt), ga.iter);
+  ok("geçici anahtar (hex)", K.hex(a) === ga.anahtar_hex);
+  ok("geçici parola biçimi", ga.parola === "fm-gecici:" + biber + ":" + ga.gecici_sifre);
+
+  // 2) kullanıcı karması (kayıt h ile bulunur; boşluklu girdi normalleşir)
+  ok("kullanıcı karması normalleşir", K.kaydiBul(v2.kullanicilar, await K.kullaniciHash("  9459 ")) !== null);
+
+  // 3) v2 durumları
+  for (const d of v2.durumlar) {
+    const ad = `${d.kullanici}/${d.sonuc}`;
+    if (d.sonuc === "gecici" || d.sonuc === "tamam") {
+      const c = await K.girisCoz(kj, ej, d.kullanici, d.sifre, biber, simdi);
+      ok(ad + " ad/rol", c.ad === d.beklenen.ad && c.rol === d.beklenen.rol, `(${c.ad}, ${c.rol})`);
+      ok(ad + " gecici bayrağı", c.gecici === (d.sonuc === "gecici"));
+      ok(ad + " erişim (token/repo)", c.erisim.token === v2.erisim_beklenen.token && c.erisim.veri_repo === v2.erisim_beklenen.veri_repo && c.erisim.ayar_repo === v2.erisim_beklenen.ayar_repo);
+    } else {
+      const beklenen = d.sonuc === "suresi_doldu" ? "SURESI_DOLDU" : "HATALI_SIFRE";
+      const t = await hataTuru(() => K.girisCoz(kj, ej, d.kullanici, d.sifre, biber, simdi));
+      ok(ad, t === beklenen, `(${t})`);
+    }
+  }
+  // bilinmeyen kullanıcı; biber yok
+  ok("bilinmeyen kullanıcı", (await hataTuru(() => K.girisCoz(kj, ej, "yok.kisi", "x", biber, simdi))) === "HATALI_SIFRE");
+  ok("biber yok → BIBER_YOK", (await hataTuru(() => K.girisCoz(kj, ej, "9459", "9459", "", simdi))) === "BIBER_YOK");
+
+  // 4) v1 (kalıcı, 210000 tur) PC test vektörü
+  const c1 = await K.girisCoz(JSON.stringify(v1.kullanicilar), JSON.stringify(v1.erisim), v1.kullanici, v1.sifre, biber, simdi);
+  ok("v1 giriş (210000 tur)", c1.ad === v1.beklenen.ad && c1.rol === v1.beklenen.rol && c1.erisim.token === v1.beklenen.token && c1.erisim.veri_repo === v1.beklenen.veri_repo);
+  ok("v1 yanlış şifre", (await hataTuru(() => K.girisCoz(JSON.stringify(v1.kullanicilar), JSON.stringify(v1.erisim), v1.kullanici, "yanlis", biber, simdi))) === "HATALI_SIFRE");
+  ok("v1 kullanıcı karması", (await K.kullaniciHash(v1.kullanici)) === v1.kullanicilar.kullanicilar[0].h);
+
+  // 5) PBKDF2 RFC 7914 vektörü ("passwd"/"salt", 1 tur, 64 bayt → ilk 32 bayt) ve Türkçe şifre UTF-8
+  const rfc = await K.pbkdf2Sha256(new TextEncoder().encode("passwd"), new TextEncoder().encode("salt"), 1);
+  ok("PBKDF2-SHA256 RFC7914 (ilk 32 bayt)", K.hex(rfc) === "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
+
+  // 6) gidiş-dönüş: geçici kaydı yeni şifreyle kalıcıya çevir → yeni şifreyle çöz, eski (sicil) şifre reddedilsin
+  const c9459 = await K.girisCoz(kj, ej, "9459", "9459", biber, simdi);
+  const yeni = await K.kaliciKayit(c9459.kayit, "9459", c9459.anahtar, "Yeni-Sifre1", simdi);
+  ok("kalıcı kayıt: gecici=false, son_gecerlilik=null, meta korundu", yeni.gecici === false && yeni.son_gecerlilik === null && yeni.meta === c9459.kayit.meta && yeni.iter === 210000);
+  const kj2 = JSON.stringify({ surum: 2, kullanicilar: [yeni] });
+  const c2 = await K.girisCoz(kj2, ej, "9459", "Yeni-Sifre1", biber, simdi);
+  ok("yeni şifreyle giriş (aynı K, aynı ad/rol)", K.hex(c2.anahtar) === K.hex(c9459.anahtar) && c2.ad === "İLKER ÖRNEK" && c2.rol === "yonetici" && !c2.gecici);
+  ok("eski geçici şifre artık geçersiz", (await hataTuru(() => K.girisCoz(kj2, ej, "9459", "9459", biber, simdi))) === "HATALI_SIFRE");
+
+  // 7) Türkçe karakterli şifre gidiş-dönüş (UTF-8)
+  const yeniTr = await K.kaliciKayit(c9459.kayit, "9459", c9459.anahtar, "Şifre-ğüöç1", simdi, 1000);
+  const c3 = await K.girisCoz(JSON.stringify({ surum: 2, kullanicilar: [yeniTr] }), ej, "9459", "Şifre-ğüöç1", biber, simdi);
+  ok("Türkçe şifre gidiş-dönüş", K.hex(c3.anahtar) === K.hex(c9459.anahtar));
+
+  // 8) zaman metni biçimi
+  ok("zamanMetni biçimi", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/.test(K.zamanMetni(new Date())), K.zamanMetni(new Date()));
+} catch (e) {
+  hata++; log.push(`<span class="x">BEKLENMEYEN HATA</span> ${e.stack || e}`);
+}
+log.push(`\n<b>${hata === 0 ? "TÜM TESTLER GEÇTİ" : hata + " HATA"}</b>`);
+document.getElementById("s").innerHTML = log.join("\n");
+window.TEST_SONUC = { hata, satirlar: log.length };
+</script></body></html>

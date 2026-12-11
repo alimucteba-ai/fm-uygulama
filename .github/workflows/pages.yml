@@ -1,0 +1,62 @@
+name: Web sürümünü GitHub Pages'e yayınla
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  yayinla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.dagitim.outputs.page_url }}
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Site klasörünü hazırla (test sayfaları çıkarılır, config.js üretilir)
+        env:
+          SAHIP: ${{ github.repository_owner }}
+          SURUM: web-1.0.${{ github.run_number }}
+          # BIBER varsayılan olarak GÖMÜLMEZ. Pages sitesi herkese açıktır; biber gömülürse sayfa kaynağından okunabilir
+          # (Android'deki gibi gizli kalmaz). Geçici şifreyle web girişini açmak için bilinçli karar gerekir:
+          #   gh variable set WEB_BIBER --body evet --repo <sahip>/fm-uygulama
+          FM_BIBER: ${{ vars.WEB_BIBER == 'evet' && secrets.FM_BIBER || '' }}
+        run: |
+          mkdir _site
+          cp -r web/. _site/
+          rm -rf _site/test
+          {
+            echo "// Derleme tarafından üretildi (.github/workflows/pages.yml)."
+            echo "export const SAHIP = $(jq -Rn --arg v "$SAHIP" '$v');"
+            echo "export const BIBER = $(jq -Rn --arg v "$FM_BIBER" '$v');"
+            echo "export const SURUM = $(jq -Rn --arg v "$SURUM" '$v');"
+          } > _site/config.js
+          sed -i "s/const SURUM = \"fm-web-v1\"/const SURUM = \"fm-web-${GITHUB_RUN_NUMBER}\"/" _site/sw.js
+          echo "BIBER gömüldü mü: $([ -n "$FM_BIBER" ] && echo evet || echo hayır)"
+
+      - name: Pages yapılandır
+        uses: actions/configure-pages@v5
+
+      - name: Yapıtı yükle
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Dağıt
+        id: dagitim
+        uses: actions/deploy-pages@v4
