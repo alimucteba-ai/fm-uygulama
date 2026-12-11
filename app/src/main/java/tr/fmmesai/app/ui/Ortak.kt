@@ -19,45 +19,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private val Mavi = Color(0xFF0B5394)
-
-private val acikRenkler = lightColorScheme(
-    primary = Mavi,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD5E3F7),
-    onPrimaryContainer = Color(0xFF001C3A),
-    secondary = Color(0xFF4F6278),
-    tertiary = Color(0xFF8A5100),
-)
-
-private val koyuRenkler = darkColorScheme(
-    primary = Color(0xFFA6C8FF),
-    onPrimary = Color(0xFF00315F),
-    primaryContainer = Color(0xFF0B4785),
-    onPrimaryContainer = Color(0xFFD5E3FF),
-)
-
-@Composable
-fun FmTema(icerik: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) koyuRenkler else acikRenkler,
-        content = icerik,
-    )
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

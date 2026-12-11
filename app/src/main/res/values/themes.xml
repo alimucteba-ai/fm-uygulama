@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- v3: her zaman açık tema (TASARIM-V3 §2.1 karar 4) -->
     <style name="Theme.FmMesai" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/pencere_zemin</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>

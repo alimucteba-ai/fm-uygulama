@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ikon_arka">#0B5394</color>
-    <color name="ikon_on">#FFFFFF</color>
+    <!-- Başlatıcı ikonu A (TASARIM-V3 §2.1/§9): lacivert zemin -->
+    <color name="ikon_arka">#0A3D6E</color>
+    <!-- Pencere zemini: Yön B açık gri (açılışta beyaz parlamayı önler) -->
+    <color name="pencere_zemin">#E4E7EB</color>
 </resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M7 hat rozeti (metro.istanbul rengi #F89ABA, beyaz yazı — aslına uygun). Kaynak: metro.istanbul/Hatlarimiz/TumHatlarimiz -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:pathData="M0,24a24,24 0 1,0 48,0a24,24 0 1,0 -48,0z"
+        android:fillColor="#F89ABA" />
+    <path
+        android:pathData="M10.5 32.5V15.5L16.75 26 23 15.5V32.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M26.6 15.5h11L30.8 32.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
