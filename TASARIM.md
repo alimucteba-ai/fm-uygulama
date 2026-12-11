@@ -208,6 +208,7 @@ Tek kaynak: `F:\SAP Kontrol\fm-tasarim-v3\TASARIM-V3.md` (+ `ONIZLEME.html`, iko
 - Sıralama eşitliğinde ad (Türkçe sıralama).
 - Veri yükleme: `GET /repos/{veri}/git/trees/main?recursive=1` (1 istek) → `kayitlar/YYYY-MM/*.json` blob sha'ları → sha'sı yerel önbellekte olmayanlar `git/blobs/{sha}` ile indirilir; önbellek cihazda (kişisel veri cihazda kalır, oturum kapatılınca silinir). İlerleme göstergesi "12 ayın 5'i".
 - İsteğe bağlı: "CSV" düğmesi (Sicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat; §6 kodlama kuralları).
+- PC çıktısı (`fm_cek.py --yil`) = bu **7 sütun aynı ad ve sırada** + ek sütunlar (Oca..Ara, Liste). Yıllık CSV yalnız rapordur; HR-03 girdisi aylık §6 CSV'sidir (Yönetim kararı, 2026-12-11).
 - Birim testleri: toplama, ertesi gün, silinmiş hariç, 0'lı personel, ortalama farkı, sıralama.
 
 ### 9.4 Yayın
