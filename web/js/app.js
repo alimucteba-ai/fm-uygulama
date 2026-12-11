@@ -5,6 +5,7 @@ import { IKONLAR, HAT_ROZETLERI } from "./ikonlar.js";
 import * as O from "./oturum.js";
 import * as D from "./depo.js";
 import * as R from "./kurallar.js";
+import * as RP from "./rapor.js";
 
 const kok = document.getElementById("uygulama");
 const durum = { oturum: null, cevrimdisi: false, telafi: null };
@@ -211,6 +212,7 @@ function ekranAna() {
   const yonetici = o.rol === "yonetici";
   const karolar = [
     { ad: "Kayıtlarım", ikon: "liste", git: () => git(ekranKayitlarim) },
+    ...(yonetici ? [{ ad: "Raporlar", ikon: "rapor", git: () => git(ekranRaporlar) }] : []),
     { ad: "Ayarlar", ikon: "ayarlar", git: () => git(ekranAyarlar) },
   ];
 
@@ -367,6 +369,7 @@ function ekranSonuc(k, duzenleme) {
         h("div", { class: "baslik-s" }, k.ad, " (", k.sicil, ")"),
         h("div", { class: "ikincil rakam" }, R.tarihTr(k.tarih), " · ", k.baslangic, "–", k.bitis, " · ", R.sureMetni(k.sure_dk)),
         h("div", { class: "tur" }, k.telafi_turu)),
+      buton("Geri dön", "ikincil", geri, "geri"),
       buton("Kayıtlarım", "ikincil", () => { sifirla(ekranAna); git(ekranKayitlarim); }, "liste"),
       buton("Ana sayfa", "ana", () => sifirla(ekranAna), "ileri")));
 }
@@ -426,13 +429,180 @@ function ekranKayitlarim() {
   return h("div", null, ustCubuk("Kayıtlarım", geri), govde);
 }
 
+// ---------------------------------------------------------------- Raporlar (yalnız yönetici): Aylık | Yıllık
+const raporDurum = { tur: "aylik", ay: R.bugun().slice(0, 7), yil: Number(R.bugun().slice(0, 4)), yerleske: null, siralama: "SAAT", artan: true };
+const AY_KISA = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+const AY_UZUN = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+
+function bolumlu(secenekler, secili, sec) {
+  return h("div", { class: "bolumlu", role: "group" }, secenekler.map((s) => h("button", {
+    type: "button", class: "seg" + (s.id === secili ? " secili" : ""), "aria-pressed": s.id === secili ? "true" : "false", "aria-label": s.ad || null, onclick: () => sec(s.id),
+  }, s.id === secili ? ikon("onay") : null, s.hat ? hat(s.hat, 28) : null, s.ikon ? ikon(s.ikon) : null, s.etiket)));
+}
+
+const yerleskeSecenekleri = [{ id: "M2", etiket: "M2", hat: "M2" }, { id: "M7", etiket: "M7", hat: "M7" }, { id: "TUMU", etiket: "Tümü" }];
+
+function indir(ad, icerik) {
+  const url = URL.createObjectURL(new Blob([icerik], { type: "text/csv;charset=utf-8" }));
+  const a = h("a", { href: url, download: ad });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+
+function ozetKutulari(...kutular) {
+  return h("div", { class: "toplam" }, kutular.map(([d, e, koyu]) => h("div", { class: koyu ? "koyu" : "" }, h("div", { class: "d rakam" }, d), h("div", { class: "e" }, e))));
+}
+
+function ekranRaporlar() {
+  const o = durum.oturum;
+  const st = raporDurum;
+  const buAy = R.bugun().slice(0, 7), buYil = Number(R.bugun().slice(0, 4));
+  const ustAlan = h("div", { class: "kolon" });
+  const icerik = h("div", { class: "kolon" });
+  let surum = 0; // eski yanıtların ekranı ezmesini önler
+
+  const yenile = () => { D.onbellekTemizle(); cizRapor(); };
+  const cizRapor = () => {
+    ustAlan.replaceChildren(bolumlu([{ id: "aylik", etiket: "Aylık", ikon: "takvim" }, { id: "yillik", etiket: "Yıllık", ikon: "rapor" }], st.tur, (t) => { st.tur = t; cizRapor(); }));
+    if (st.tur === "aylik") aylik(); else yillik();
+  };
+  const secici = (etiket, onceki, sonraki, sonrakiPasif) => h("div", { class: "ay-secici" },
+    h("button", { type: "button", class: "btn btn-ikon btn-ikincil", "aria-label": "Önceki", onclick: onceki }, ikon("sol")),
+    h("div", { class: "ay" }, ikon("takvim"), etiket),
+    h("button", { type: "button", class: "btn btn-ikon btn-ikincil", "aria-label": "Sonraki", disabled: sonrakiPasif, onclick: sonraki }, ikon("ileri")));
+  const yerleskeSecici = () => bolumlu(yerleskeSecenekleri, st.yerleske || "TUMU", (y) => { st.yerleske = y === "TUMU" ? null : y; cizRapor(); });
+
+  // ---- aylık
+  async function aylik() {
+    const bu = ++surum;
+    icerik.replaceChildren(secici(R.ayAdi(st.ay), () => { st.ay = R.ayKaydir(st.ay, -1); cizRapor(); }, () => { st.ay = R.ayKaydir(st.ay, 1); cizRapor(); }, st.ay >= buAy),
+      yerleskeSecici(), yukleniyor("Aylık kayıtlar yükleniyor…"));
+    let kayitlar;
+    try { kayitlar = await D.ayTumKayitlari(o, st.ay); } catch (e) {
+      if (bu !== surum) return;
+      icerik.lastChild.replaceWith(bant("hata", O.hataMetni(e, "Rapor")));
+      return;
+    }
+    if (bu !== surum) return;
+    const gorunen = kayitlar.filter((k) => !st.yerleske || R.yerleskeNormal(k.yerleske) === st.yerleske);
+    const ozetler = RP.personelOzetleri(gorunen);
+    const toplamDk = ozetler.reduce((t, x) => t + x.toplamDk, 0);
+    const adet = ozetler.reduce((t, x) => t + x.adet, 0);
+    const csv = buton("CSV indir", "ikincil", () => indir(RP.aylikCsvAdi(st.ay, R.bugun()), RP.aylikCsv(gorunen)), "tablo-csv");
+    csv.disabled = !adet;
+    icerik.lastChild.replaceWith(h("div", { class: "kolon" },
+      ozetKutulari([ozetler.length, "Personel"], [adet, "Kayıt"], [R.saatOndalik(toplamDk), "Toplam saat", true]),
+      csv,
+      ozetler.length ? ozetler.map((x) => aylikSatir(x)) : h("p", { class: "not" }, "Bu ay (seçili yerleşkede) FM kaydı yok.")));
+  }
+
+  function aylikSatir(x) {
+    const detay = h("div", { class: "kolon" });
+    detay.hidden = true;
+    const ok = ikon("asagi");
+    const baslik = h("button", { type: "button", class: "acilir", "aria-expanded": "false", onclick: () => {
+      detay.hidden = !detay.hidden; baslik.setAttribute("aria-expanded", String(!detay.hidden)); ok.classList.toggle("ters", !detay.hidden);
+    } }, basHarf(x.ad), h("div", null, h("div", { class: "baslik-s" }, x.ad), h("div", { class: "ikincil rakam" }, "Sicil ", x.sicil, " · ", x.adet, " kayıt")),
+      h("span", { class: "bosluk" }), hat(x.yerleske, 28), h("div", { class: "buyuk-saat rakam" }, R.saatOndalik(x.toplamDk), h("small", null, " sa")), ok);
+    for (const k of x.kayitlar) detay.append(raporKaydi(k));
+    return h("div", { class: "kart " + x.yerleske.toLowerCase() }, baslik, detay);
+  }
+
+  function raporKaydi(k) {
+    return h("div", { class: "kayit-alt" },
+      h("div", { class: "rakam baslik-s" }, R.tarihTr(k.tarih), " · ", k.baslangic, "–", k.bitis, k.ertesi_gun ? " (+1 gün)" : "", " · ", R.sureMetni(k.sure_dk)),
+      h("div", { class: "tur" }, k.telafi_turu), h("div", { class: "acik" }, k.aciklama),
+      h("div", { class: "ikincil" }, "Giren: ", k.giren_ad),
+      h("div", { class: "satir" }, h("span", { class: "bosluk" }),
+        h("button", { type: "button", class: "btn btn-ikincil btn-ikon", "aria-label": "Düzenle", onclick: () => git(() => ekranFm({ sicil: k.sicil, ad: k.ad, yerleske: k.yerleske }, k)) }, ikon("duzenle")),
+        h("button", { type: "button", class: "btn btn-tehlike btn-ikon", "aria-label": "Sil", onclick: () => diyalog({
+          baslik: "Kayıt silinsin mi?", ikonAd: "sil", metin: [`${k.ad} · ${R.tarihTr(k.tarih)} ${k.baslangic}–${k.bitis}`, "Silinen kayıt listelerden kalkar."],
+          eylemler: [{ metin: "Sil", tur: "tehlike", ikon: "sil", islem: async () => {
+            try { await D.kaydet(o, { ...k, silindi: true, guncelleme_zamani: zamanMetni(new Date()), guncelleyen: o.kullanici }, "sil"); } catch (e) { icerik.prepend(bant("hata", O.hataMetni(e))); return; }
+            cizRapor();
+          } }, { metin: "Vazgeç", tur: "ikincil" }] }) }, ikon("sil"))));
+  }
+
+  // ---- yıllık
+  async function yillik() {
+    const bu = ++surum;
+    const ilerleme = h("div", { class: "ilerleme-iz" }, h("div", { class: "ilerleme-dolgu" }));
+    const bandMetni = h("span", null, "Kayıtlar yükleniyor");
+    const yuk = h("div", { class: "kolon" }, h("div", { class: "bant" }, ikon("bilgi"), bandMetni), ilerleme);
+    const ust = [secici(String(st.yil), () => { st.yil--; cizRapor(); }, () => { st.yil++; cizRapor(); }, st.yil >= buYil), yerleskeSecici()];
+    icerik.replaceChildren(...ust, yuk);
+    let kayitlar, personel;
+    try {
+      personel = D.personelListesi().length ? D.personelListesi() : await D.personelGetir(o);
+      kayitlar = await D.yilKayitlari(o, st.yil, (ay, n) => {
+        if (bu !== surum) return;
+        bandMetni.textContent = `Kayıtlar yükleniyor: ${n} ayın ${RP.sayiEki(ay)}`;
+        ilerleme.firstChild.style.width = Math.round((ay / n) * 100) + "%";
+      });
+    } catch (e) {
+      if (bu !== surum) return;
+      yuk.replaceWith(bant("hata", O.hataMetni(e, "Rapor")));
+      return;
+    }
+    if (bu !== surum) return;
+    const ozet = RP.yillikHesapla(kayitlar, personel, st.yil, st.yerleske, st.siralama, st.artan);
+    const siraBtn = (id, etiket) => {
+      const secili = st.siralama === id;
+      const yon = secili ? (st.artan ? "artan" : "azalan") : "";
+      return h("button", { type: "button", class: "seg" + (secili ? " secili" : ""), "aria-pressed": String(secili),
+        "aria-label": `${id === "SAAT" ? "Saate" : "Adede"} göre${secili ? ", " + yon : ""}`,
+        onclick: () => { if (secili) st.artan = !st.artan; else { st.siralama = id; st.artan = true; } cizRapor(); } },
+        secili ? ikon("asagi", st.artan ? "ters" : "") : null, etiket);
+    };
+    const enYuksek = Math.max(1, ...ozet.satirlar.map((x) => x.toplamDk));
+    yuk.replaceWith(h("div", { class: "kolon" },
+      h("div", { class: "satir" }, h("div", { class: "bolumlu", role: "group" }, siraBtn("SAAT", "Saat"), siraBtn("ADET", "Adet")), h("span", { class: "bosluk" }),
+        buton("CSV", "ikincil", () => indir(RP.yillikCsvAdi(st.yil, st.yerleske, R.bugun()), RP.yillikCsv(ozet)), "tablo-csv")),
+      ozetKutulari([ozet.personelSayisi, "Personel"], [ozet.fmAdedi, "FM"], [R.saatOndalik(ozet.toplamDk), "Saat", true], [RP.saatKisa(Math.round(ozet.ortalamaDk)), "Ort. sa"]),
+      ozet.satirlar.length ? ozet.satirlar.map((x) => yillikSatir(x, enYuksek)) : h("p", { class: "not" }, "Bu yıl için gösterilecek personel veya kayıt yok.")));
+  }
+
+  function yillikSatir(x, enYuksek) {
+    const tur = RP.farkTuru(x);
+    const fark = h("div", { class: "fark " + tur.toLowerCase() }, tur === "ALTINDA" ? ikon("asagi") : tur === "USTUNDE" ? ikon("asagi", "ters") : null, RP.farkMetni(x));
+    const cubuk = h("div", { class: "cubuk" }, h("div", { class: "cubuk-dolgu" }));
+    cubuk.firstChild.style.width = Math.round((x.toplamDk / enYuksek) * 100) + "%";
+    const maks = Math.max(1, ...x.aylikDk);
+    const grafik = h("div", { class: "grafik", role: "img", "aria-label": x.aylikDk.map((dk, i) => `${AY_UZUN[i]} ${RP.saatKisa(dk)} saat`).join(", ") },
+      x.aylikDk.map((dk, i) => {
+        const g = h("div", { class: "sutun-dolgu" + (dk > 0 && dk === maks ? " en" : "") });
+        g.style.height = Math.max(dk > 0 ? 3 : 0, Math.round((dk / maks) * 72)) + "px";
+        return h("div", { class: "sutun" }, h("div", { class: "deger rakam" }, dk ? RP.saatTam(dk) : "–"), h("div", { class: "sutun-kutu" }, g), h("div", { class: "ayad" }, AY_KISA[i]));
+      }));
+    grafik.hidden = true;
+    const ok = ikon("asagi");
+    const baslik = h("button", { type: "button", class: "acilir", "aria-expanded": "false", onclick: () => {
+      grafik.hidden = !grafik.hidden; baslik.setAttribute("aria-expanded", String(!grafik.hidden)); ok.classList.toggle("ters", !grafik.hidden);
+    } },
+      h("div", { class: "kolon-dar" },
+        h("div", { class: "satir" }, basHarf(x.ad), h("div", { class: "baslik-s" }, x.ad), x.listedeVar ? null : h("span", { class: "cip" }, ikon("bilgi"), "listede yok"), h("span", { class: "bosluk" }),
+          h("div", { class: "buyuk-saat rakam" }, R.saatOndalik(x.toplamDk), h("small", null, " sa")), ok),
+        h("div", { class: "satir" }, h("span", { class: "ikincil rakam" }, "Sicil ", x.sicil, " ·"), x.yerleske ? hat(x.yerleske, 28) : null, h("span", { class: "ikincil rakam" }, "· ", x.adet, " FM")),
+        cubuk,
+        h("div", { class: "ikincil rakam" }, "Son FM: ", x.sonFm ? R.tarihTr(x.sonFm) : "—"), fark));
+    return h("div", { class: "kart " + (x.yerleske || "").toLowerCase() }, baslik, grafik);
+  }
+
+  cizRapor();
+  return h("div", null,
+    ustCubuk("Raporlar", geri, h("button", { type: "button", class: "ust-btn", "aria-label": "Yenile", onclick: yenile }, ikon("yenile"))),
+    h("div", { class: "sayfa" }, ustAlan, icerik));
+}
+
 // ---------------------------------------------------------------- Ayarlar
 function ekranAyarlar() {
   const o = durum.oturum;
   const yonetici = o.rol === "yonetici";
   const cikis = () => diyalog({
     baslik: "Oturum kapatılsın mı?", ikonAd: "cikis", metin: "Tarayıcıdaki oturum ve anahtarlar silinir. Tekrar girmek için şifreniz gerekir.",
-    eylemler: [{ metin: "Oturumu kapat", tur: "tehlike", ikon: "cikis", islem: () => { O.tamCikis(); durum.oturum = null; durum.telafi = null; sifirla(() => ekranGiris()); } }, { metin: "Vazgeç", tur: "ikincil" }],
+    eylemler: [{ metin: "Oturumu kapat", tur: "tehlike", ikon: "cikis", islem: () => { O.tamCikis(); D.onbellekTemizle(); durum.oturum = null; durum.telafi = null; sifirla(() => ekranGiris()); } }, { metin: "Vazgeç", tur: "ikincil" }],
   });
   return h("div", null, ustCubuk("Ayarlar", geri),
     h("div", { class: "sayfa" },

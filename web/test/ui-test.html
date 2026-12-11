@@ -40,6 +40,13 @@ window.fetch = async (url, secenek = {}) => {
     if (m[1] === "erisim.enc") return yanit(JSON.stringify(v2.erisim));
     return yanit("", 404);
   }
+  if (/^\/repos\/[^/]+\/fm-veri\/git\/trees\/main$/.test(u.pathname)) {
+    return yanit({ tree: [...dosyalar].map(([yol, d]) => ({ type: "blob", path: yol, sha: d.sha })) });
+  }
+  if ((m = u.pathname.match(/^\/repos\/[^/]+\/fm-veri\/git\/blobs\/(.+)$/))) {
+    const d = [...dosyalar.values()].find((x) => x.sha === m[1]);
+    return d ? yanit(d.icerik) : yanit("", 404);
+  }
   if (!(m = u.pathname.match(/^\/repos\/[^/]+\/fm-veri\/contents\/(.+)$/))) return yanit("", 404);
   if (bas.Authorization !== `Bearer ${TOKEN}`) return yanit({ message: "Bad credentials" }, 401);
   const yol = decodeURIComponent(m[1]);
@@ -60,6 +67,13 @@ window.fetch = async (url, secenek = {}) => {
   }
   return yanit("", 404);
 };
+// tohum: farklı aylarda kayıtlar (yönetici raporu için)
+const kay = (id, sicil, ad, y, tarih, b, e, dk, giren) => ({ id, yerleske: y, sicil, ad, tarih, baslangic: b, bitis: e, ertesi_gun: e <= b, sure_dk: dk, telafi_turu: "TOPLANTI", aciklama: "tohum " + id, giren, giren_ad: giren, giris_zamani: tarih + "T10:00:00+03:00", guncelleme_zamani: tarih + "T10:00:00+03:00", guncelleyen: giren, silindi: id === "x4" });
+const tohum = (yol, giren, liste) => dosyalar.set(yol, { icerik: JSON.stringify({ surum: 1, kullanici: giren, kayitlar: liste }), sha: "t" + shaNo++ });
+tohum("kayitlar/2026-12/9462.json", "9462", [kay("a1", "90017", "DENİZ ÖRNEK", "M2", "2026-12-03", "18:00", "20:00", 120, "9462"), kay("a2", "9462", "AYŞE TEST", "M2", "2026-12-05", "22:00", "02:00", 240, "9462")]);
+tohum("kayitlar/2026-10/9462.json", "9462", [kay("b1", "90017", "DENİZ ÖRNEK", "M2", "2026-10-10", "08:00", "17:30", 570, "9462"), kay("b2", "90022", "BURAK PROVA", "M7", "2026-10-11", "09:00", "12:00", 180, "9462")]);
+tohum("kayitlar/2026-03/9460.json", "9460", [kay("c1", "90031", "İREM SAHTE", "M7", "2026-03-02", "18:00", "19:00", 60, "9460"), kay("x4", "90031", "İREM SAHTE", "M7", "2026-03-03", "18:00", "21:00", 180, "9460"), kay("c3", "99999", "ESKİ KİŞİ", "M2", "2026-03-04", "18:00", "20:30", 150, "9460")]);
+tohum("kayitlar/2025-12/9462.json", "9462", [kay("d1", "90017", "DENİZ ÖRNEK", "M2", "2025-12-30", "18:00", "20:00", 120, "9462")]);
 sessionStorage.clear();
 await import("../js/app.js");
 </script></body></html>

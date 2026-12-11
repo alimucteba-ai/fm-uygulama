@@ -80,4 +80,29 @@ export async function kaydet(o, kayit, islem) {
   }
 }
 
+/** Blob önbelleği: yalnız bellekte (sayfa ömrü); kişisel veri tarayıcıda kalıcı tutulmaz. */
+const blobOnbellek = new Map();
+export function onbellekTemizle() { blobOnbellek.clear(); }
+
+/**
+ * Yıllık rapor verisi (TASARIM §9.3): git/trees (1 istek) → kayitlar/YYYY-MM/<kullanici>.json blob sha'ları →
+ * bellekte olmayanlar git/blobs/{sha} ile indirilir. ilerleme(islenenAy, 12).
+ */
+export async function yilKayitlari(o, yil, ilerleme) {
+  const agac = await G.agacListele(o.token, o.veriRepo);
+  const dosyalar = agac.filter((d) => KAYIT_YOLU_DESEN.test(d.yol) && d.yol.startsWith(`kayitlar/${yil}-`));
+  const tum = [];
+  for (let ay = 1; ay <= 12; ay++) {
+    const onEk = `kayitlar/${yil}-${String(ay).padStart(2, "0")}/`;
+    const buAy = dosyalar.filter((d) => d.yol.startsWith(onEk));
+    const icerikler = await Promise.all(buAy.map(async (d) => {
+      if (!blobOnbellek.has(d.sha)) blobOnbellek.set(d.sha, await G.blobOku(o.token, o.veriRepo, d.sha));
+      return blobOnbellek.get(d.sha);
+    }));
+    for (const i of icerikler) tum.push(...kayitlariOku(i));
+    ilerleme(ay, 12);
+  }
+  return tum;
+}
+
 export { KAYIT_YOLU_DESEN };

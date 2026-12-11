@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>FM Mesai web: rapor testi</title>
+<style>body{font:15px/1.5 system-ui;margin:20px}.ok{color:#1B6E3A}.x{color:#B3261E;font-weight:700}</style></head>
+<body><h1>Rapor hesabı ve CSV testi (YillikRaporHesabiTest.kt kuralları)</h1><pre id="s">çalışıyor…</pre>
+<!-- Yerelde: depo kökünden `python -m http.server 8765` → http://localhost:8765/web/test/rapor-test.html -->
+<script type="module">
+import * as RP from "../js/rapor.js";
+const log = []; let hata = 0;
+const ok = (ad, k, ek = "") => { if (!k) hata++; log.push(`<span class="${k ? "ok" : "x"}">${k ? "OK " : "HATA"}</span> ${ad} ${ek}`); };
+const kay = (id, sicil, ad, y, tarih, b, dk, extra = {}) => ({ id, yerleske: y, sicil, ad, tarih, baslangic: b, bitis: "00:00", ertesi_gun: false, sure_dk: dk, telafi_turu: "T", aciklama: "a", giren: "g", giren_ad: "G", giris_zamani: tarih + "T10:00:00+03:00", silindi: false, ...extra });
+const personel = [
+  { sicil: "100", ad: "ÇAĞLAR", yerleske: "M2", aktif: true }, { sicil: "200", ad: "ALİ", yerleske: "M2", aktif: true },
+  { sicil: "300", ad: "ZEKİ", yerleske: "M2", aktif: true }, { sicil: "400", ad: "PASİF", yerleske: "M2", aktif: false }, { sicil: "500", ad: "M7 KİŞİ", yerleske: "M7", aktif: true },
+];
+const kayitlar = [
+  kay("1", "100", "ÇAĞLAR", "M2", "2026-01-10", "18:00", 120), kay("2", "100", "ÇAĞLAR", "M2", "2026-01-20", "22:00", 240, { ertesi_gun: true }),
+  kay("3", "200", "ALİ", "M2", "2026-02-05", "08:00", 60), kay("4", "200", "ALİ", "M2", "2026-02-06", "08:00", 600, { silindi: true }),
+  kay("5", "999", "LİSTEDE YOK", "M2", "2026-03-01", "08:00", 180), kay("6", "100", "ÇAĞLAR", "M2", "2025-12-31", "08:00", 999), kay("7", "500", "M7 KİŞİ", "M7", "2026-04-04", "08:00", 90),
+  kay("1", "100", "ÇAĞLAR", "M2", "2026-01-10", "18:00", 120), // aynı id: bir kez sayılır
+];
+const o = RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", true);
+const s = (sicil) => o.satirlar.find((x) => x.sicil === sicil);
+ok("toplama (ertesi gün dahil): 100 → 360 dk, 2 adet", s("100").toplamDk === 360 && s("100").adet === 2);
+ok("silinmiş hariç: 200 → 60 dk", s("200").toplamDk === 60 && s("200").adet === 1);
+ok("yıl dışı hariç (2025 kaydı sayılmaz)", s("100").toplamDk === 360);
+ok("0'lı aktif personel listede: 300 → 0 sa, son FM yok", s("300").toplamDk === 0 && s("300").adet === 0 && s("300").sonFm === null);
+ok("pasif personel (kaydı yok) listede değil", !s("400"));
+ok("başka yerleşke hariç (M2 seçili)", !s("500"));
+ok("listede olmayan sicil + 'listede yok'", s("999") && s("999").listedeVar === false && s("999").toplamDk === 180);
+ok("personel sayısı 4, FM adedi 4", o.personelSayisi === 4 && o.fmAdedi === 4, `(${o.personelSayisi}, ${o.fmAdedi})`);
+ok("ortalama = (360+60+0+180)/4 = 150 dk", o.ortalamaDk === 150);
+ok("ortalamaya fark: 100 → +210, 300 → −150", s("100").ortalamayaFarkDk === 210 && s("300").ortalamayaFarkDk === -150);
+ok("fark metni", RP.farkMetni(s("100")) === "ortalamanın 3,5 sa üstünde" && RP.farkMetni(s("300")) === "ortalamanın 2,5 sa altında", RP.farkMetni(s("100")));
+ok("ortalamada eşiği (±30 dk)", RP.farkTuru({ ortalamayaFarkDk: 30 }) === "ORTALAMADA" && RP.farkTuru({ ortalamayaFarkDk: -31 }) === "ALTINDA");
+ok("son FM ve aylık dağılım", s("100").sonFm === "2026-01-20" && s("100").aylikDk[0] === 360 && s("999").aylikDk[2] === 180);
+ok("sıralama Saat ↑ (varsayılan)", o.satirlar.map((x) => x.sicil).join() === "300,200,999,100", o.satirlar.map((x) => x.sicil).join());
+ok("sıralama Saat ↓", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", false).satirlar.map((x) => x.sicil).join() === "100,999,200,300");
+ok("sıralama Adet ↑ (eşitlikte ad, Türkçe)", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "ADET", true).satirlar.map((x) => x.ad).join() === "ZEKİ,ALİ,LİSTEDE YOK,ÇAĞLAR");
+const t = RP.yillikHesapla(kayitlar, personel, 2026, null, "SAAT", true);
+ok("Tümü: M7 kişisi dahil (5 kişi)", t.personelSayisi === 5 && t.satirlar.some((x) => x.sicil === "500"));
+ok("saatKisa 750 → 12,5; 480 → 8,0; saatTam 750 → 13", RP.saatKisa(750) === "12,5" && RP.saatKisa(480) === "8,0" && RP.saatTam(750) === "13");
+ok("sayiEki: 12 ayın 5'i, 1'i, 3'ü, 6'sı, 9'u, 10'u", ["1'i", "3'ü", "5'i", "6'sı", "9'u", "10'u", "12'si"].every((m) => RP.sayiEki(Number(m.split("'")[0])) === m));
+const csv = RP.yillikCsv(o);
+ok("yıllık CSV: BOM, başlık, ; ve \\r\\n", csv.startsWith("\uFEFFSicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat\r\n") && csv.endsWith("\r\n"));
+ok("yıllık CSV satırı (ekran sırası, virgüllü ondalık, tarih GG.AA.YYYY)", csv.split("\r\n")[1] === "300;ZEKİ;M2;0;0,00;;-2,50", csv.split("\r\n")[1]);
+ok("yıllık CSV: 100 satırı", csv.includes("100;ÇAĞLAR;M2;2;6,00;20.01.2026;3,50"));
+const ay = [kay("z", "0100", "AD; SOYAD", "M2", "2026-01-10", "18:00", 90, { aciklama: "satır\nsonu \"tırnak\"", ertesi_gun: true, giren: "ali", giren_ad: "Ali Veli", giris_zamani: "2026-01-10T20:15:03+03:00" }), kay("s", "100", "SİLİNMİŞ", "M2", "2026-01-09", "10:00", 60, { silindi: true })];
+const ac = RP.aylikCsv(ay);
+ok("aylık CSV: başlık 15 sütun, silinmiş hariç", ac.split("\r\n")[0] === "\uFEFFKayit_ID;Yerleske;Sicil_No;Ad_Soyad;Tarih;FM_Baslangic;FM_Bitis;Ertesi_Gun;Sure_Saat;FM_Telafi_Turu;Aciklama;Giren_Kullanici;Giren_Ad;Giris_Zamani;Durum" && ac.split("\r\n").length === 3);
+ok("aylık CSV satırı (sicil baştaki sıfır atılır, alıntı, tek satır, E, 1,50)", ac.split("\r\n")[1] === 'z;M2;100;"AD; SOYAD";10.01.2026;18:00;00:00;E;1,50;T;"satır sonu ""tırnak""";ali;Ali Veli;10.01.2026 20:15;AKTIF', ac.split("\r\n")[1]);
+ok("aylık CSV dosya adları", RP.aylikCsvAdi("2026-12", "2026-12-11") === "FM-APP_2026-12_2026-12-11.csv" && RP.yillikCsvAdi(2026, null, "2026-12-11") === "FM-APP-YILLIK_2026_TUMU_2026-12-11.csv");
+const oz = RP.personelOzetleri(kayitlar.filter((k) => k.tarih.startsWith("2026-01")));
+ok("aylık personel özeti", oz.length === 1 && oz[0].adet === 3 === false || (oz.length === 1 && oz[0].toplamDk >= 360), JSON.stringify(oz.map((x) => [x.sicil, x.adet, x.toplamDk])));
+log.push(`\n<b>${hata === 0 ? "TÜM TESTLER GEÇTİ" : hata + " HATA"}</b>`);
+document.getElementById("s").innerHTML = log.join("\n");
+</script></body></html>

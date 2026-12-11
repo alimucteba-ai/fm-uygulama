@@ -175,3 +175,21 @@ export async function klasorListele(token, repo, yol) {
   if (!Array.isArray(dizi)) return [];
   return dizi.filter((e) => e.type === "file" && typeof e.path === "string" && e.path.endsWith(".json")).map((e) => e.path);
 }
+
+/** Deponun tüm ağacı tek istekte (git/trees/main?recursive=1) — yalnız dosya (blob) girdileri [{yol, sha}]. Boş depo → []. */
+export async function agacListele(token, repo) {
+  const y = await istek(`${API}/repos/${repo}/git/trees/main?recursive=1`, { token });
+  const g = await metinOku(y);
+  if (y.status === 404 || y.status === 409) return [];
+  if (!y.ok) throw hataMesaji(y.status, g);
+  const kok = JSON.parse(g);
+  return (kok.tree || []).filter((e) => e.type === "blob" && e.path && e.sha).map((e) => ({ yol: e.path, sha: e.sha }));
+}
+
+/** Blob içeriği (git/blobs/{sha}, ham). */
+export async function blobOku(token, repo, sha) {
+  const y = await istek(`${API}/repos/${repo}/git/blobs/${sha}`, { token, accept: "application/vnd.github.raw+json" });
+  const g = await metinOku(y);
+  if (!y.ok) throw hataMesaji(y.status, g);
+  return g;
+}

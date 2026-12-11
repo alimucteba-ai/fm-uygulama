@@ -1,6 +1,6 @@
 // FM Mesai: yalnızca uygulama kabuğunu (statik dosyalar) önbelleğe alır. Kişisel veri, token veya GitHub API yanıtı ASLA önbelleğe alınmaz.
 const SURUM = "fm-web-v1";
-const KABUK = ["./", "index.html", "css/uygulama.css", "js/app.js", "js/kripto.js", "js/kurallar.js", "js/github.js", "js/oturum.js", "js/depo.js", "js/ikonlar.js", "config.js", "manifest.webmanifest", "ikon/ikon-192.png", "ikon/ikon-512.png", "ikon/apple-touch-icon.png", "ikon/favicon-64.png"];
+const KABUK = ["./", "index.html", "css/uygulama.css", "js/app.js", "js/kripto.js", "js/kurallar.js", "js/github.js", "js/oturum.js", "js/depo.js", "js/rapor.js", "js/ikonlar.js", "config.js", "manifest.webmanifest", "ikon/ikon-192.png", "ikon/ikon-512.png", "ikon/apple-touch-icon.png", "ikon/favicon-64.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SURUM).then((c) => c.addAll(KABUK)).then(() => self.skipWaiting()));
