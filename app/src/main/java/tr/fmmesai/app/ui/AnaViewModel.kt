@@ -32,6 +32,8 @@ import tr.fmmesai.app.veri.SurumBilgisi
 import tr.fmmesai.app.veri.TelafiTurleri
 import tr.fmmesai.app.veri.TelafiVarsayilan
 import tr.fmmesai.app.veri.YerleskeKurallari
+import tr.fmmesai.app.veri.YillikRaporHesabi
+import kotlinx.coroutines.Job
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
@@ -127,6 +129,16 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     val rapor: StateFlow<Yukleme<List<Kayit>>> = _rapor.asStateFlow()
 
     private var agDinleyici: ConnectivityManager.NetworkCallback? = null
+
+    // ---- Yıllık rapor (TASARIM §9.3)
+    private val _yillikYil = MutableStateFlow(java.time.Year.now().value)
+    val yillikYil: StateFlow<Int> = _yillikYil.asStateFlow()
+    private val _yillik = MutableStateFlow(Yukleme<List<Kayit>>(emptyList()))
+    val yillik: StateFlow<Yukleme<List<Kayit>>> = _yillik.asStateFlow()
+    /** (işlenen ay, 12) — yükleme sürerken; bitince null. */
+    private val _yillikIlerleme = MutableStateFlow<Pair<Int, Int>?>(null)
+    val yillikIlerleme: StateFlow<Pair<Int, Int>?> = _yillikIlerleme.asStateFlow()
+    private var yillikIs: Job? = null
 
     /** Geçici girişte çözülen kayıt (yalnız bellekte; yeni şifre belirlenince oturum saklanır). */
     private var geciciCozum: GirisCozumu? = null
@@ -318,6 +330,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _personel.value = Yukleme(emptyList())
         _kayitlarim.value = Yukleme(emptyList())
         _rapor.value = Yukleme(emptyList())
+        _yillik.value = Yukleme(emptyList())
         _form.value = null
         _sonuc.value = null
         _kayitIslemi.value = KayitIslemi.Bos
@@ -603,6 +616,27 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             _rapor.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
         }
     }
+
+    /** Yıllık rapor verisini yükler (git/trees + blob önbelleği). */
+    fun yillikYukle(yil: Int = _yillikYil.value) {
+        val o = oturum ?: return
+        if (!o.yonetici) return
+        val yilDegisti = yil != _yillikYil.value
+        _yillikYil.value = yil
+        yillikIs?.cancel()
+        yillikIs = viewModelScope.launch {
+            _yillik.value = if (yilDegisti) Yukleme(emptyList(), yukleniyor = true) else _yillik.value.copy(yukleniyor = true, hata = null)
+            _yillikIlerleme.value = 0 to 12
+            val v = depo.yilKayitlari(yil) { a, t -> _yillikIlerleme.value = a to t }
+            if (_yillikYil.value != yil) return@launch
+            _yillik.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
+            _yillikIlerleme.value = null
+        }
+    }
+
+    /** Yıllık CSV: dosya adı ve içerik. */
+    fun yillikCsvHazirla(ozet: YillikRaporHesabi.Ozet): Pair<String, String> =
+        YillikRaporHesabi.csvDosyaAdi(ozet.yil, ozet.yerleske, LocalDate.now()) to YillikRaporHesabi.csvOlustur(ozet)
 
     /** CSV (TASARIM §6): dosya adı ve içerik. */
     fun csvHazirla(kayitlar: List<Kayit>): Pair<String, String> {

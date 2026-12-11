@@ -30,6 +30,10 @@ class KayitDeposu(
     private val oturumSaglayici: () -> Oturum?,
 ) {
     private val kuyrukKilidi = Mutex()
+
+    private companion object {
+        val KAYIT_YOLU = Regex("kayitlar/\\d{4}-\\d{2}/[^/]+\\.json")
+    }
     private val _kuyruk = MutableStateFlow(yerel.kuyrukOku())
     val kuyruk: StateFlow<List<KuyrukOgesi>> = _kuyruk.asStateFlow()
 
@@ -148,6 +152,36 @@ class KayitDeposu(
             val tum = yerel.onbellekAdlari("kayit_${ay}_").flatMap { ad ->
                 FmKurallari.kayitlariOku(yerel.onbellekOku(ad))
             }
+            Veri(FmKurallari.bindir(tum, bekleyen), cevrimdisi = true, hata = hataMetni(e))
+        }
+    }
+
+    /**
+     * Yıllık rapor verisi (TASARIM §9.3): git/trees (1 istek) → kayitlar/YYYY-MM/*.json blob sha'ları →
+     * yerel önbellekte olmayan blob'lar indirilir. ilerleme(islenenAy, 12). Ağ yoksa cihazdaki son ay dosyaları.
+     */
+    suspend fun yilKayitlari(yil: Int, ilerleme: (Int, Int) -> Unit): Veri<List<Kayit>> {
+        val o = oturum()
+        val bekleyen = kuyruktakiler { it.tarih.startsWith("$yil-") }
+        return try {
+            val agac = github.agacListele(o.token, o.veriRepo)
+            val kayitDosyalari = agac.filter { KAYIT_YOLU.matches(it.yol) }
+            val tum = mutableListOf<Kayit>()
+            val buYil = kayitDosyalari.filter { it.yol.startsWith("kayitlar/$yil-") }
+            for (ay in 1..12) {
+                val onEk = String.format(java.util.Locale.ROOT, "kayitlar/%04d-%02d/", yil, ay)
+                for (d in buYil.filter { it.yol.startsWith(onEk) }) {
+                    val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { yerel.blobYaz(d.sha, it) }
+                    tum += FmKurallari.kayitlariOku(icerik)
+                }
+                ilerleme(ay, 12)
+            }
+            // Önbellekte yalnız depoda hâlâ var olan kayıt blob'ları kalır.
+            yerel.blobTemizle(kayitDosyalari.map { it.sha }.toSet())
+            Veri(FmKurallari.bindir(tum, bekleyen))
+        } catch (e: Exception) {
+            val tum = yerel.onbellekAdlari("kayit_$yil-").flatMap { ad -> FmKurallari.kayitlariOku(yerel.onbellekOku(ad)) }
+            ilerleme(12, 12)
             Veri(FmKurallari.bindir(tum, bekleyen), cevrimdisi = true, hata = hataMetni(e))
         }
     }

@@ -40,6 +40,21 @@ class YerelDepo(context: Context) {
         return onbellekDizin.listFiles()?.map { it.name }?.filter { it.startsWith(ek) && !it.endsWith(".tmp") } ?: emptyList()
     }
 
+    // ---- Yıllık rapor blob önbelleği (sha → içerik; kişisel veri cihazda kalır, oturum kapanınca silinir)
+    private val blobDizin = File(kokDizin, "blob")
+
+    fun blobOku(sha: String): String? {
+        val f = File(blobDizin, guvenliAd(sha))
+        return if (f.exists()) f.readText(Charsets.UTF_8) else null
+    }
+
+    fun blobYaz(sha: String, icerik: String) = yazAtomik(File(blobDizin, guvenliAd(sha)), icerik)
+
+    /** Ağaçta artık olmayan blob'ları siler. */
+    fun blobTemizle(kalacak: Set<String>) {
+        blobDizin.listFiles()?.forEach { if (it.name !in kalacak && !it.name.endsWith(".tmp")) it.delete() }
+    }
+
     fun kuyrukOku(): List<KuyrukOgesi> {
         if (!kuyrukDosyasi.exists()) return emptyList()
         return try {

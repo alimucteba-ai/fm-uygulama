@@ -28,6 +28,9 @@ data class UzakDosya(val icerik: String, val sha: String)
 
 data class SurumBilgisi(val etiket: String, val numara: Int)
 
+/** git/trees girdisi (yalnız dosyalar). */
+data class AgacDosyasi(val yol: String, val sha: String)
+
 /**
  * GitHub erişimi (TASARIM §3.3, §4, §5).
  * - Herkese açık uygulama deposu: raw.githubusercontent.com (config/kullanicilar.json, config/erisim.enc)
@@ -271,6 +274,35 @@ class GitHubIstemci(private val http: OkHttpClient) {
                 val p = (o["path"] as? JsonPrimitive)?.contentOrNull
                 if (tur == "file" && p != null && p.endsWith(".json")) p else null
             }
+        }
+    }
+
+    /** Deponun tüm ağacı tek istekte (git/trees/main?recursive=1) — yalnız dosya (blob) girdileri. */
+    suspend fun agacListele(token: String, repo: String): List<AgacDosyasi> = withContext(Dispatchers.IO) {
+        val url = "https://api.github.com/repos/$repo/git/trees/main?recursive=1"
+        http.newCall(apiIstegi(url, token).get().build()).execute().use { y ->
+            val govde = y.body?.string()
+            if (y.code == 404 || y.code == 409) return@withContext emptyList() // boş depo
+            if (!y.isSuccessful) throw hata(y, govde)
+            val kok = fmJson.parseToJsonElement(govde ?: "{}") as? JsonObject ?: return@withContext emptyList()
+            val dizi = kok["tree"] as? JsonArray ?: return@withContext emptyList()
+            dizi.mapNotNull { e ->
+                val o = e as? JsonObject ?: return@mapNotNull null
+                val tur = (o["type"] as? JsonPrimitive)?.contentOrNull
+                val p = (o["path"] as? JsonPrimitive)?.contentOrNull
+                val s = (o["sha"] as? JsonPrimitive)?.contentOrNull
+                if (tur == "blob" && p != null && s != null) AgacDosyasi(p, s) else null
+            }
+        }
+    }
+
+    /** Blob içeriği (git/blobs/{sha}, ham). */
+    suspend fun blobOku(token: String, repo: String, sha: String): String = withContext(Dispatchers.IO) {
+        val url = "https://api.github.com/repos/$repo/git/blobs/$sha"
+        http.newCall(apiIstegi(url, token, "application/vnd.github.raw+json").get().build()).execute().use { y ->
+            val govde = y.body?.string()
+            if (!y.isSuccessful) throw hata(y, govde)
+            govde ?: ""
         }
     }
 

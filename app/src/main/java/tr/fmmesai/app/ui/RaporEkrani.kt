@@ -113,21 +113,39 @@ fun SaatCubugu(oran: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Aylık rapor (yalnız yönetici) — TASARIM §5.6, V3 §7-8. */
+/** Raporlar (yalnız yönetici): Aylık | Yıllık — TASARIM §5.6, §9.3, V3 §7-8. */
 @Composable
 fun RaporEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Unit) {
+    var tur by rememberSaveable { mutableStateOf("Aylık") }
     if (vm.oturum?.yonetici != true) {
         LaunchedEffect(Unit) { geri() }
         return
     }
     Scaffold(
         topBar = {
-            UstCubuk("Aylık rapor", geri = geri) {
-                IkonButon(R.drawable.ik_yenile, "Yenile", { vm.raporYukle() })
+            UstCubuk("Raporlar", geri = geri) {
+                IkonButon(R.drawable.ik_yenile, "Yenile", { if (tur == "Aylık") vm.raporYukle() else vm.yillikYukle() })
             }
         },
     ) { ic ->
-        AylikRapor(vm, duzenle, Modifier.padding(ic))
+        Column(
+            Modifier
+                .padding(ic)
+                .fillMaxSize()
+        ) {
+            BolumluSecici(
+                secenekler = listOf("Aylık", "Yıllık"),
+                secili = tur,
+                onSec = { tur = it },
+                etiket = { it },
+                modifier = Modifier.padding(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 12.dp),
+            )
+            if (tur == "Aylık") {
+                AylikRapor(vm, duzenle)
+            } else {
+                YillikRapor(vm)
+            }
+        }
     }
 }
 

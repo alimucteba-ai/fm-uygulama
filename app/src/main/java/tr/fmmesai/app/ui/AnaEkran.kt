@@ -237,7 +237,7 @@ fun AnaEkran(
                     buildList {
                         add(Triple(R.drawable.ik_liste, "Kayıtlarım", kayitlarimaGit))
                         if (oturum.yonetici) {
-                            add(Triple(R.drawable.ik_rapor, "Aylık rapor", raporaGit))
+                            add(Triple(R.drawable.ik_rapor, "Raporlar", raporaGit))
                             add(Triple(R.drawable.ik_kullanicilar, "Kullanıcılar", kullanicilaraGit))
                         }
                         add(Triple(R.drawable.ik_ayarlar, "Ayarlar / Hakkında", ayarlaraGit))
