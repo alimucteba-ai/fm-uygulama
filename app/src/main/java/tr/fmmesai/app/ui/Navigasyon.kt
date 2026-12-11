@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -13,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import tr.fmmesai.app.ui.tema.Kose
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -51,7 +55,15 @@ fun UygulamaKoku(vm: AnaViewModel) {
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .imePadding(),
-        )
+        ) { veri ->
+            // V3 §7: koyu zemin (#1C2330), 16 sp yazı
+            Snackbar(
+                snackbarData = veri,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                shape = Kose.Kart,
+            )
+        }
     }
     guncellemeUyarisi?.let { GuncellemeDiyalogu(vm, it) }
 }
@@ -134,7 +146,7 @@ private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
             KullanicilarEkrani(vm = vm, oturum = oturum, geri = { nav.popBackStack() })
         }
         composable(Rota.SIFRE) {
-            SifreDegistirEkrani(vm = vm, geri = { nav.popBackStack() })
+            SifreDegistirEkrani(vm = vm, sicil = oturum.kullanici, geri = { nav.popBackStack() })
         }
     }
 }

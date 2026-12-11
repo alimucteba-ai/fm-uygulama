@@ -2,38 +2,113 @@ package tr.fmmesai.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import tr.fmmesai.app.R
+import tr.fmmesai.app.ui.bilesen.Bant
+import tr.fmmesai.app.ui.bilesen.BantTuru
+import tr.fmmesai.app.ui.bilesen.BolumBasligi
+import tr.fmmesai.app.ui.bilesen.HatBaslikCizimi
+import tr.fmmesai.app.ui.bilesen.HatRozeti
+import tr.fmmesai.app.ui.bilesen.IkonButon
+import tr.fmmesai.app.ui.bilesen.MenuKarosu
+import tr.fmmesai.app.ui.bilesen.RolCipi
+import tr.fmmesai.app.ui.tema.FmTema
+import tr.fmmesai.app.ui.tema.Kose
+import tr.fmmesai.app.ui.tema.Olcu
+import tr.fmmesai.app.ui.tema.hatRengi
 import tr.fmmesai.app.veri.Oturum
 
-/** Yerleşke seçimi (ana ekran) — TASARIM §5.2. */
+/** Yerleşke kartı (V3 §6): 128 dp, 76 dp hat rozeti, hat çizgisi; seçili: 3 dp grafit kenar + alt 8 dp sarı şerit. */
+@Composable
+fun YerleskeKarti(yerleske: String, secili: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, altMetin: String? = null) {
+    val cs = MaterialTheme.colorScheme
+    val hat = hatRengi(yerleske) ?: cs.primary
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(128.dp),
+        shape = Kose.Kart,
+        color = cs.surface,
+        border = if (secili) BorderStroke(3.dp, cs.primary) else BorderStroke(1.5.dp, FmTema.ek.kartKenar),
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                // hat çizgisi ve duraklar
+                Canvas(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                ) {
+                    val y = size.height / 2f
+                    drawLine(hat, Offset(0f, y), Offset(size.width, y), 5f * density)
+                    drawCircle(Color.White, 5f * density, Offset(size.width * 0.12f, y))
+                    drawCircle(hat, 5f * density, Offset(size.width * 0.12f, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5f * density))
+                    drawCircle(Color.White, 5f * density, Offset(size.width * 0.88f, y))
+                    drawCircle(hat, 5f * density, Offset(size.width * 0.88f, y), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5f * density))
+                }
+                HatRozeti(yerleske, boyut = 76.dp)
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (secili) {
+                    Icon(painterResource(R.drawable.ik_onay), contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(altMetin ?: if (secili) "son seçim" else "yerleşke", style = MaterialTheme.typography.labelSmall)
+            }
+            if (secili) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .background(FmTema.ek.vurgu)
+                )
+            }
+        }
+    }
+}
+
+/** Ana ekran (yerleşke seçimi + menü) — TASARIM §5.2, V3 §7-3. */
 @Composable
 fun AnaEkran(
     vm: AnaViewModel,
@@ -49,13 +124,12 @@ fun AnaEkran(
     val gonderiliyor by vm.gonderiliyor.collectAsState()
     val guncelleme by vm.guncelleme.collectAsState()
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
 
     Scaffold(
         topBar = {
             UstCubuk("FM Mesai") {
-                IconButton(onClick = ayarlaraGit) {
-                    Icon(Icons.Filled.Settings, contentDescription = "Ayarlar")
-                }
+                IkonButon(R.drawable.ik_ayarlar, "Ayarlar", ayarlaraGit)
             }
         },
     ) { ic ->
@@ -63,70 +137,104 @@ fun AnaEkran(
             modifier = Modifier
                 .padding(ic)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState()),
         ) {
-            Text(
-                "Hoş geldiniz, ${oturum.ad}",
-                style = MaterialTheme.typography.titleMedium,
-            )
-
-            guncelleme?.let { s ->
-                BilgiKarti("Yeni sürüm var (${s.etiket}).") {
-                    TextButton(onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vm.indirmeLinki)))
-                    }) { Text("İndir") }
-                }
-            }
-
-            if (kuyruk.isNotEmpty()) {
-                BilgiKarti("Gönderilmemiş ${kuyruk.size} kayıt var.", uyari = true) {
-                    TextButton(onClick = { vm.kuyruguGonder() }, enabled = !gonderiliyor) {
-                        Text(if (gonderiliyor) "Gönderiliyor…" else "Şimdi gönder")
+            // Çizimli başlık bandı (B)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(cs.primary)
+            ) {
+                HatBaslikCizimi(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .padding(horizontal = 12.dp),
+                    renk = FmTema.ek.desen,
+                    vurgu = FmTema.ek.vurgu,
+                )
+                Column(Modifier.padding(start = Olcu.EkranKenar, end = Olcu.EkranKenar, bottom = 14.dp)) {
+                    Text("Hoş geldiniz,", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            oturum.ad,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        RolCipi(oturum.rol)
                     }
                 }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(FmTema.ek.vurgu)
+                )
             }
 
-            Text("FM girişi için yerleşke seçin", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                for (y in listOf("M2", "M7")) {
-                    val secili = y == sonYerleske
-                    Card(
-                        onClick = { yerleskeSecildi(y) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(120.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (secili) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = if (secili) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    ) {
-                        Column(
-                            Modifier.fillMaxSize(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(y, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                            Text(if (secili) "son seçim" else "yerleşke", style = MaterialTheme.typography.bodySmall)
+            Column(
+                Modifier.padding(Olcu.EkranKenar),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                guncelleme?.let { s ->
+                    Bant(
+                        "Yeni sürüm var (${s.etiket}).",
+                        tur = BantTuru.BILGI,
+                        ikon = R.drawable.ik_indir,
+                        eylemMetni = "İndir",
+                        eylem = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vm.indirmeLinki))) },
+                    )
+                }
+                if (kuyruk.isNotEmpty()) {
+                    Bant(
+                        "Gönderilmemiş ${kuyruk.size} kayıt var.",
+                        tur = BantTuru.UYARI,
+                        ikon = R.drawable.ik_kum_saati,
+                        eylemMetni = if (gonderiliyor) "Gönderiliyor…" else "Şimdi gönder",
+                        eylemEtkin = !gonderiliyor,
+                        eylem = { vm.kuyruguGonder() },
+                    )
+                }
+
+                BolumBasligi("FM girişi için yerleşke seçin")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    for (y in listOf("M2", "M7")) {
+                        YerleskeKarti(
+                            yerleske = y,
+                            secili = y == sonYerleske,
+                            onClick = { yerleskeSecildi(y) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                MenuIzgarasi(
+                    buildList {
+                        add(Triple(R.drawable.ik_liste, "Kayıtlarım", kayitlarimaGit))
+                        if (oturum.yonetici) {
+                            add(Triple(R.drawable.ik_rapor, "Aylık rapor", raporaGit))
+                            add(Triple(R.drawable.ik_kullanicilar, "Kullanıcılar", kullanicilaraGit))
                         }
+                        add(Triple(R.drawable.ik_ayarlar, "Ayarlar / Hakkında", ayarlaraGit))
                     }
-                }
+                )
             }
+        }
+    }
+}
 
-            OutlinedButton(onClick = kayitlarimaGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("Kayıtlarım")
-            }
-            if (oturum.yonetici) {
-                OutlinedButton(onClick = raporaGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Aylık rapor")
+/** 2×2 menü karoları (Yön B). */
+@Composable
+fun MenuIzgarasi(ogeler: List<Triple<Int, String, () -> Unit>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (satir in ogeler.chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                for ((ikon, metin, git) in satir) {
+                    MenuKarosu(ikon, metin, git, Modifier.weight(1f).heightIn(min = 96.dp))
                 }
-                OutlinedButton(onClick = kullanicilaraGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                    Text("Kullanıcılar")
-                }
-            }
-            OutlinedButton(onClick = ayarlaraGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                Text("Ayarlar / Hakkında")
+                if (satir.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

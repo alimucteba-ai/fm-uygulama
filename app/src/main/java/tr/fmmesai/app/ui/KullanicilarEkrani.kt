@@ -1,38 +1,31 @@
 package tr.fmmesai.app.ui
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,9 +35,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import tr.fmmesai.app.R
 import tr.fmmesai.app.kripto.FmKripto
+import tr.fmmesai.app.ui.bilesen.AlanEtiketi
+import tr.fmmesai.app.ui.bilesen.AltEylemCubugu
+import tr.fmmesai.app.ui.bilesen.Bant
+import tr.fmmesai.app.ui.bilesen.BantTuru
+import tr.fmmesai.app.ui.bilesen.BasHarf
+import tr.fmmesai.app.ui.bilesen.BolumluSecici
+import tr.fmmesai.app.ui.bilesen.ButonTuru
+import tr.fmmesai.app.ui.bilesen.CipTuru
+import tr.fmmesai.app.ui.bilesen.DiyalogMetni
+import tr.fmmesai.app.ui.bilesen.DurumCipi
+import tr.fmmesai.app.ui.bilesen.FmAlan
+import tr.fmmesai.app.ui.bilesen.FmButon
+import tr.fmmesai.app.ui.bilesen.FmDiyalog
+import tr.fmmesai.app.ui.bilesen.FmKart
+import tr.fmmesai.app.ui.bilesen.HatRozeti
+import tr.fmmesai.app.ui.bilesen.IkonButon
+import tr.fmmesai.app.ui.bilesen.RolCipi
+import tr.fmmesai.app.ui.tema.FmTema
+import tr.fmmesai.app.ui.tema.Kose
+import tr.fmmesai.app.ui.tema.Olcu
+import tr.fmmesai.app.ui.tema.hatRengi
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciDurumu
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import tr.fmmesai.app.veri.FmKurallari
@@ -63,7 +80,7 @@ private fun rolMetni(rol: String?) = when (rol) {
     else -> rol.toString()
 }
 
-/** Yönetici "Kullanıcılar" ekranı (TASARIM §3.4). */
+/** Yönetici "Kullanıcılar" ekranı (TASARIM §3.4, V3 §7-10). */
 @Composable
 fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     val durum by vm.kullanicilar.collectAsState()
@@ -81,28 +98,38 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     Scaffold(
         topBar = {
             UstCubuk("Kullanıcılar", geri = geri) {
-                IconButton(onClick = { vm.kullanicilarYukle() }) { Icon(Icons.Filled.Refresh, contentDescription = "Yenile") }
+                IkonButon(R.drawable.ik_yenile, "Yenile", { vm.kullanicilarYukle() })
             }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { if (!isleniyor) ekleAcik = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Kullanıcı ekle") },
+                icon = { Icon(painterResource(R.drawable.ik_ekle), contentDescription = null, modifier = Modifier.size(26.dp)) },
+                text = { Text("Kullanıcı ekle", style = MaterialTheme.typography.labelLarge) },
+                containerColor = FmTema.ek.anaButon,
+                contentColor = FmTema.ek.anaButonUst,
+                shape = Kose.Buton,
+                modifier = Modifier
+                    .heightIn(min = Olcu.ButonYukseklik)
+                    .border(2.dp, MaterialTheme.colorScheme.outline, Kose.Buton),
             )
         },
     ) { ic ->
-        Column(Modifier.padding(ic).fillMaxSize()) {
-            if (durum.yukleniyor || isleniyor) LinearProgressIndicator(Modifier.fillMaxWidth())
-            durum.hata?.let { BilgiKarti(it, uyari = true, modifier = Modifier.padding(12.dp)) }
+        Column(
+            Modifier
+                .padding(ic)
+                .fillMaxSize()
+        ) {
+            if (durum.yukleniyor || isleniyor) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+            durum.hata?.let { Bant(it, tur = BantTuru.HATA, modifier = Modifier.padding(Olcu.ListeKenar)) }
             Text(
                 "${durum.veri.size} kullanıcı · ${durum.veri.count { it.yonetici }} yönetici",
                 style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = Olcu.EkranKenar, vertical = 10.dp),
             )
             LazyColumn(
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 2.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(durum.veri, key = { it.kayit.h }) { s ->
@@ -118,57 +145,75 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     }
 
     if (ekleAcik) {
-        KullaniciEkleDiyalogu(vm, kapat = { ekleAcik = false }) { sicil, ad, rol ->
+        KullaniciEkleEkrani(vm, kapat = { ekleAcik = false }) { sicil, ad, rol ->
             ekleAcik = false
             vm.kullaniciEkle(sicil, ad, rol)
         }
     }
 
     onay?.let { o ->
-        val (baslik, metin, dugme) = when (o) {
-            is KullaniciOnayi.Sifirla -> Triple(
-                "Şifre sıfırlansın mı?",
-                "${o.satir.meta?.ad} (${o.satir.meta?.kullanici}) için geçici şifre oluşturulur; 7 gün geçerlidir. " +
-                    "Kişinin cihazındaki oturum kapanır.",
-                "Sıfırla",
-            )
-            is KullaniciOnayi.Rol -> Triple(
-                "Rol değiştirilsin mi?",
-                "${o.satir.meta?.ad}: ${rolMetni(o.satir.meta?.rol)} → ${rolMetni(o.yeniRol)}",
-                "Değiştir",
-            )
-            is KullaniciOnayi.Sil -> Triple(
-                "Kullanıcı silinsin mi?",
-                "${o.satir.meta?.ad ?: "Eski kayıt"} silinecek.\n\n" +
+        val baslik: String
+        val metin: String
+        val dugme: String
+        val ikon: Int
+        val tehlike: Boolean
+        when (o) {
+            is KullaniciOnayi.Sifirla -> {
+                baslik = "Şifre sıfırlansın mı?"
+                metin = "${o.satir.meta?.ad} (${o.satir.meta?.kullanici}) için geçici şifre oluşturulur; 7 gün geçerlidir. " +
+                    "Kişinin cihazındaki oturum kapanır."
+                dugme = "Sıfırla"
+                ikon = R.drawable.ik_anahtar
+                tehlike = false
+            }
+            is KullaniciOnayi.Rol -> {
+                baslik = "Rol değiştirilsin mi?"
+                metin = "${o.satir.meta?.ad}: ${rolMetni(o.satir.meta?.rol)} → ${rolMetni(o.yeniRol)}"
+                dugme = "Değiştir"
+                ikon = if (o.yeniRol == "yonetici") R.drawable.ik_yonetici else R.drawable.ik_personel_kask
+                tehlike = false
+            }
+            is KullaniciOnayi.Sil -> {
+                baslik = "Kullanıcı silinsin mi?"
+                metin = "${o.satir.meta?.ad ?: "Eski kayıt"} silinecek.\n\n" +
                     "Kişinin cihazındaki oturum kapanır. Teknik bilgisi olan biri token'ı saklamış olabilir; " +
-                    "tam iptal için PC'den token yenilenmeli.",
-                "Sil",
-            )
+                    "tam iptal için PC'den token yenilenmeli."
+                dugme = "Sil"
+                ikon = R.drawable.ik_sil
+                tehlike = true
+            }
         }
-        AlertDialog(
-            onDismissRequest = { onay = null },
-            title = { Text(baslik) },
-            text = { Text(metin) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onay = null
-                    when (o) {
-                        is KullaniciOnayi.Sifirla -> vm.kullaniciSifreSifirla(o.satir)
-                        is KullaniciOnayi.Rol -> vm.kullaniciRolDegistir(o.satir, o.yeniRol)
-                        is KullaniciOnayi.Sil -> vm.kullaniciSil(o.satir)
-                    }
-                }) { Text(dugme) }
+        FmDiyalog(
+            baslik = baslik,
+            onKapat = { onay = null },
+            ikon = ikon,
+            icerik = { DiyalogMetni(metin) },
+            butonlar = {
+                FmButon(
+                    dugme,
+                    onClick = {
+                        onay = null
+                        when (o) {
+                            is KullaniciOnayi.Sifirla -> vm.kullaniciSifreSifirla(o.satir)
+                            is KullaniciOnayi.Rol -> vm.kullaniciRolDegistir(o.satir, o.yeniRol)
+                            is KullaniciOnayi.Sil -> vm.kullaniciSil(o.satir)
+                        }
+                    },
+                    tur = if (tehlike) ButonTuru.TEHLIKE else ButonTuru.ANA,
+                    ikon = ikon,
+                )
+                FmButon("Vazgeç", onClick = { onay = null }, tur = ButonTuru.IKINCIL)
             },
-            dismissButton = { TextButton(onClick = { onay = null }) { Text("Vazgeç") } },
         )
     }
 
     bilgi?.let { m ->
-        AlertDialog(
-            onDismissRequest = { vm.kullaniciBilgiKapat() },
-            title = { Text("Kullanıcılar") },
-            text = { Text(m) },
-            confirmButton = { TextButton(onClick = { vm.kullaniciBilgiKapat() }) { Text("Tamam") } },
+        FmDiyalog(
+            baslik = "Kullanıcılar",
+            onKapat = { vm.kullaniciBilgiKapat() },
+            ikon = R.drawable.ik_bilgi,
+            icerik = { DiyalogMetni(m) },
+            butonlar = { FmButon("Tamam", onClick = { vm.kullaniciBilgiKapat() }, ikon = R.drawable.ik_onay) },
         )
     }
 }
@@ -177,70 +222,78 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
 private fun KullaniciKarti(satir: KullaniciSatiri, ben: Boolean, etkin: Boolean, sec: (KullaniciOnayi) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val m = satir.meta
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    val cs = MaterialTheme.colorScheme
+    FmKart(serit = if (satir.yonetici) cs.primary else null) {
+        Row(Modifier.padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasHarf(m?.ad ?: "?")
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     (m?.ad ?: "Eski kayıt (bilgi yok)") + if (ben) " (siz)" else "",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Sicil: ${m?.kullanici ?: "?"} · ${rolMetni(m?.rol)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    "Sicil ${m?.kullanici ?: "?"}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                 )
-                val durumMetni = when (satir.durum) {
-                    KullaniciDurumu.AKTIF -> "Aktif"
-                    KullaniciDurumu.ILK_GIRIS_BEKLENIYOR ->
-                        "İlk giriş bekleniyor (son: ${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"})"
-                    KullaniciDurumu.SURESI_DOLDU -> "Geçici şifrenin süresi doldu"
+                RolCipi(m?.rol)
+                when (satir.durum) {
+                    KullaniciDurumu.AKTIF -> DurumCipi("Aktif", CipTuru.BASARI, ikon = R.drawable.ik_onay)
+                    KullaniciDurumu.ILK_GIRIS_BEKLENIYOR -> DurumCipi(
+                        "İlk giriş bekleniyor · ${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"}",
+                        CipTuru.UYARI,
+                        ikon = R.drawable.ik_kum_saati,
+                    )
+                    KullaniciDurumu.SURESI_DOLDU -> DurumCipi("Geçici şifrenin süresi doldu", CipTuru.HATA, ikon = R.drawable.ik_uyari)
                 }
-                Text(
-                    durumMetni,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (satir.durum == KullaniciDurumu.SURESI_DOLDU) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
             Box {
-                IconButton(onClick = { menu = true }, enabled = etkin) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "İşlemler")
-                }
+                IkonButon(R.drawable.ik_menu, "İşlemler", { menu = true }, cerceveli = true, enabled = etkin)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (m != null && !ben) {
-                        DropdownMenuItem(text = { Text("Şifre sıfırla") }, onClick = {
+                        MenuOgesi(R.drawable.ik_anahtar, "Şifre sıfırla") {
                             menu = false
                             sec(KullaniciOnayi.Sifirla(satir))
-                        })
+                        }
                     }
                     if (m != null) {
                         val yeniRol = if (m.rol == "yonetici") "personel" else "yonetici"
-                        DropdownMenuItem(
-                            text = { Text(if (yeniRol == "yonetici") "Yönetici yap" else "Personel yap") },
+                        MenuOgesi(
+                            if (yeniRol == "yonetici") R.drawable.ik_yonetici else R.drawable.ik_personel_kask,
+                            if (yeniRol == "yonetici") "Yönetici yap" else "Personel yap",
                             enabled = !(ben && yeniRol != "yonetici"),
-                            onClick = {
-                                menu = false
-                                sec(KullaniciOnayi.Rol(satir, yeniRol))
-                            },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Sil") },
-                        enabled = !ben,
-                        onClick = {
+                        ) {
                             menu = false
-                            sec(KullaniciOnayi.Sil(satir))
-                        },
-                    )
+                            sec(KullaniciOnayi.Rol(satir, yeniRol))
+                        }
+                    }
+                    MenuOgesi(R.drawable.ik_sil, "Sil", enabled = !ben, tehlike = true) {
+                        menu = false
+                        sec(KullaniciOnayi.Sil(satir))
+                    }
                 }
             }
         }
     }
 }
 
-/** Ekle: personel listesinden seç ya da sicil + ad elle; rol seç. */
+/** Açılır menü öğesi: 56 dp, ikonlu; tehlike = kırmızı. */
 @Composable
-private fun KullaniciEkleDiyalogu(vm: AnaViewModel, kapat: () -> Unit, ekle: (String, String, String) -> Unit) {
+fun MenuOgesi(ikon: Int, metin: String, enabled: Boolean = true, tehlike: Boolean = false, onClick: () -> Unit) {
+    val renk = if (tehlike) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    DropdownMenuItem(
+        text = { Text(metin, style = MaterialTheme.typography.titleSmall, color = renk) },
+        leadingIcon = { Icon(painterResource(ikon), contentDescription = null, tint = renk, modifier = Modifier.size(Olcu.Ikon)) },
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = Olcu.DokunmaEnAz),
+    )
+}
+
+/** Kullanıcı ekle — tam ekran pencere (V3 §7-11): arama, sonuçlar, Sicil + Ad, Rol; altta Vazgeç / Ekle. */
+@Composable
+private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (String, String, String) -> Unit) {
     val personel by vm.personel.collectAsState()
     var sorgu by remember { mutableStateOf("") }
     var sicil by remember { mutableStateOf("") }
@@ -253,65 +306,104 @@ private fun KullaniciEkleDiyalogu(vm: AnaViewModel, kapat: () -> Unit, ekle: (St
     val gecerli = sicil.isNotBlank() && ad.isNotBlank() &&
         FmKripto.kullaniciAdiGecerli(FmKurallari.sicilNormal(sicil))
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = kapat,
-        title = { Text("Kullanıcı ekle") },
-        text = {
-            Column(
-                Modifier
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedTextField(
-                    value = sorgu,
-                    onValueChange = { sorgu = it },
-                    label = { Text("Personel listesinde ara") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                bulunan.forEach { p ->
-                    Text(
-                        "${p.ad} · ${FmKurallari.sicilNormal(p.sicil)} · ${p.yerleske}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Scaffold(
+                topBar = {
+                    UstCubuk("Kullanıcı ekle") {
+                        IkonButon(R.drawable.ik_kapat, "Kapat", kapat)
+                    }
+                },
+                bottomBar = {
+                    AltEylemCubugu {
+                        FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
+                        FmButon(
+                            "Ekle",
+                            onClick = { ekle(sicil, ad.trim(), rol) },
+                            ikon = R.drawable.ik_ekle,
+                            enabled = gecerli,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                },
+            ) { ic ->
+                Column(
+                    Modifier
+                        .padding(ic)
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(Olcu.EkranKenar),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FmAlan(
+                        etiket = "Personel listesinde ara",
+                        deger = sorgu,
+                        degisti = { sorgu = it },
+                        ikon = R.drawable.ik_ara,
+                        yerTutucu = "Ad veya sicil",
+                    )
+                    bulunan.forEach { p ->
+                        val secili = FmKurallari.sicilNormal(p.sicil) == FmKurallari.sicilNormal(sicil) && p.ad == ad
+                        FmKart(
+                            serit = hatRengi(p.yerleske),
+                            kenar = if (secili) MaterialTheme.colorScheme.primary else FmTema.ek.kartKenar,
+                            kenarKalinlik = if (secili) 3.dp else 1.5.dp,
+                            onClick = {
                                 sicil = FmKurallari.sicilNormal(p.sicil)
                                 ad = p.ad
-                                sorgu = ""
+                            },
+                        ) {
+                            Row(
+                                Modifier
+                                    .heightIn(min = Olcu.DokunmaEnAz)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(p.ad, style = MaterialTheme.typography.titleSmall)
+                                    Text("Sicil ${FmKurallari.sicilNormal(p.sicil)}", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                HatRozeti(p.yerleske, boyut = 30.dp)
+                                if (secili) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = MaterialTheme.colorScheme.primary)
+                                }
                             }
-                            .padding(vertical = 8.dp),
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        FmAlan(
+                            etiket = "Sicil no",
+                            deger = sicil,
+                            degisti = { sicil = it.trim() },
+                            modifier = Modifier.weight(1f),
+                        )
+                        FmAlan(
+                            etiket = "Ad soyad",
+                            deger = ad,
+                            degisti = { ad = it },
+                            modifier = Modifier.weight(1.6f),
+                        )
+                    }
+                    Column {
+                        AlanEtiketi("Rol")
+                        BolumluSecici(
+                            secenekler = listOf("personel", "yonetici"),
+                            secili = rol,
+                            onSec = { rol = it },
+                            etiket = { rolMetni(it) },
+                        )
+                    }
+                    Bant(
+                        "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
+                            "kişi ilk girişte kendi şifresini belirler.",
+                        tur = BantTuru.BILGI,
                     )
                 }
-                if (bulunan.isNotEmpty()) HorizontalDivider()
-                OutlinedTextField(
-                    value = sicil,
-                    onValueChange = { sicil = it.trim() },
-                    label = { Text("Sicil no (kullanıcı adı)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = ad,
-                    onValueChange = { ad = it },
-                    label = { Text("Ad soyad") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = rol == "personel", onClick = { rol = "personel" }, label = { Text("Personel") })
-                    FilterChip(selected = rol == "yonetici", onClick = { rol = "yonetici" }, label = { Text("Yönetici") })
-                }
-                Text(
-                    "Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir. Kişi ilk girişte kendi şifresini belirler.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { ekle(sicil, ad.trim(), rol) }, enabled = gecerli) { Text("Ekle") }
-        },
-        dismissButton = { TextButton(onClick = kapat) { Text("Vazgeç") } },
-    )
+        }
+    }
 }
