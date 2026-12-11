@@ -183,6 +183,8 @@ class GitHubIstemci(private val http: OkHttpClient) {
                 put("message", mesaj)
                 put("tree", yeniAgac)
                 put("parents", JsonArray(emptyList()))
+                put("author", commitKimligi())
+                put("committer", commitKimligi())
             },
         )
         val yeniCommit = alan(commit, "sha") ?: throw HttpHatasi(0, "Commit oluşturulamadı")
@@ -225,6 +227,15 @@ class GitHubIstemci(private val http: OkHttpClient) {
         UzakDosya(ham, sha)
     }
 
+    /**
+     * Commit yazarı/committer'ı açıkça verilir. Verilmezse GitHub, token sahibinin hesabındaki
+     * gerçek e-postayı yazar ve bu herkese açık fm-ayar deposunda görünür (gizlilik).
+     */
+    private fun commitKimligi(): JsonObject = buildJsonObject {
+        put("name", "FM Mesai")
+        put("email", "fm-mesai@users.noreply.github.com")
+    }
+
     /** Dosyayı yazar (yeni dosyada sha = null). Yeni sha döner. 409/422 → CakismaHatasi. */
     suspend fun dosyaYaz(token: String, repo: String, yol: String, icerik: String, sha: String?, mesaj: String): String =
         withContext(Dispatchers.IO) {
@@ -232,6 +243,8 @@ class GitHubIstemci(private val http: OkHttpClient) {
                 put("message", mesaj)
                 put("content", Base64.getEncoder().encodeToString(icerik.toByteArray(StandardCharsets.UTF_8)))
                 if (sha != null) put("sha", sha)
+                put("author", commitKimligi())
+                put("committer", commitKimligi())
             }
             val istek = apiIstegi(repoUrl(repo, yol), token)
                 .put(govde.toString().toRequestBody(jsonTuru))
