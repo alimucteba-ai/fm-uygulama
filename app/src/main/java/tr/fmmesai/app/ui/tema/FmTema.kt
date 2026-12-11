@@ -24,3 +24,6 @@ object FmTema {
         @Composable @ReadOnlyComposable
         get() = LocalFmEkRenkler.current
 }
+
+/** Türkçe yerel ayar (büyük harf, ay adları). */
+val TrYerel: java.util.Locale = java.util.Locale.forLanguageTag("tr-TR")

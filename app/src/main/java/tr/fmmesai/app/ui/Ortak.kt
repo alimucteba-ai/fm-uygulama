@@ -1,80 +1,140 @@
 package tr.fmmesai.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import tr.fmmesai.app.R
+import tr.fmmesai.app.ui.bilesen.Bant
+import tr.fmmesai.app.ui.bilesen.BantTuru
+import tr.fmmesai.app.ui.bilesen.IkonButon
+import tr.fmmesai.app.ui.bilesen.KatenerDeseni
+import tr.fmmesai.app.ui.tema.FmTema
+import tr.fmmesai.app.ui.tema.Olcu
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Üst çubuk (Yön B): 64 dp grafit, sağda soluk katener deseni, altta 4 dp sarı "gerilim" şeridi.
+ * İkon butonlar 56 dp / 28 dp ikon. İmza v2 ile aynı (+ isteğe bağlı başlık önü: hat rozeti).
+ */
 @Composable
-fun UstCubuk(baslik: String, geri: (() -> Unit)? = null, eylemler: @Composable RowScope.() -> Unit = {}) {
-    TopAppBar(
-        title = { Text(baslik) },
-        navigationIcon = {
-            if (geri != null) {
-                IconButton(onClick = geri) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri")
+fun UstCubuk(
+    baslik: String,
+    geri: (() -> Unit)? = null,
+    baslikOnu: (@Composable () -> Unit)? = null,
+    eylemler: @Composable RowScope.() -> Unit = {},
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(cs.primary)
+    ) {
+        Box(
+            Modifier
+                .statusBarsPadding()
+                .fillMaxWidth()
+                .height(Olcu.UstCubuk)
+        ) {
+            KatenerDeseni(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.55f)
+                    .alpha(0.35f),
+                renk = FmTema.ek.desen,
+            )
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (geri != null) {
+                        IkonButon(R.drawable.ik_geri, "Geri", geri)
+                    } else {
+                        Spacer(Modifier.width(12.dp))
+                    }
+                    if (baslikOnu != null) {
+                        baslikOnu()
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Text(
+                        baslik,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    eylemler()
                 }
             }
-        },
-        actions = eylemler,
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            titleContentColor = MaterialTheme.colorScheme.onPrimary,
-            navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-            actionIconContentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-    )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .background(FmTema.ek.vurgu)
+        )
+    }
 }
 
+/** Yükleniyor: pantograf ikonu + gösterge + 18 sp metin. */
 @Composable
 fun YukleniyorKutusu(metin: String = "Yükleniyor…") {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator()
-            Text(metin)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(
+                painterResource(R.drawable.ik_pantograf),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp),
+            )
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Text(metin, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
 
+/** v2 imzası korunur; içi Bant'a yönlenir (uyari = true → hata türü). */
 @Composable
 fun BilgiKarti(metin: String, uyari: Boolean = false, modifier: Modifier = Modifier, eylem: @Composable (() -> Unit)? = null) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (uyari) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = if (uyari) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(metin, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            if (eylem != null) eylem()
-        }
-    }
+    Bant(metin = metin, modifier = modifier, tur = if (uyari) BantTuru.HATA else BantTuru.BILGI, sag = eylem)
 }
 
 private val trLocale: Locale = Locale.forLanguageTag("tr-TR")
