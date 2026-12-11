@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -204,13 +206,20 @@ fun <T> BolumluSecici(
     modifier: Modifier = Modifier,
     rozet: (T) -> String? = { null },
     enabled: Boolean = true,
+    yukseklik: Dp = Olcu.DokunmaEnAz,
+    /** Bölüm ikonu (ör. takvim / rapor). */
+    ikon: (T) -> Int? = { null },
+    /** Yön ikonu: null değilse ik_asagi bu açıyla döndürülerek etiketten sonra gösterilir. */
+    yonIkonu: (T) -> Float? = { null },
+    /** TalkBack metni (ör. "Saate göre, azalan"); varsayılan etiket. */
+    aciklama: (T) -> String = etiket,
 ) {
     val cs = MaterialTheme.colorScheme
     val vurgu = FmTema.ek.vurgu
     Row(
         modifier
             .fillMaxWidth()
-            .height(Olcu.DokunmaEnAz)
+            .height(yukseklik)
             .clip(Kose.Buton)
             .border(2.dp, cs.outline, Kose.Buton)
             .alpha(if (enabled) 1f else 0.45f),
@@ -219,6 +228,7 @@ fun <T> BolumluSecici(
             val sec = s == secili
             if (i > 0) Box(Modifier.width(2.dp).fillMaxHeight().background(cs.outline))
             val ad = etiket(s)
+            val tanim = aciklama(s)
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -227,7 +237,7 @@ fun <T> BolumluSecici(
                     .clickable(enabled = enabled, role = Role.Tab) { onSec(s) }
                     .semantics {
                         selected = sec
-                        contentDescription = ad
+                        contentDescription = tanim
                     }
                     .padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.Center,
@@ -238,16 +248,32 @@ fun <T> BolumluSecici(
                     Spacer(Modifier.width(6.dp))
                 }
                 val r = rozet(s)
+                val renk = if (sec) vurgu else cs.onSurface
                 if (r != null) {
                     HatRozeti(r, boyut = 30.dp)
                 } else {
+                    ikon(s)?.let {
+                        Icon(painterResource(it), contentDescription = null, tint = renk, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
                     Text(
                         ad,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (sec) vurgu else cs.onSurface,
+                        color = renk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    yonIkonu(s)?.let { aci ->
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            painterResource(R.drawable.ik_asagi),
+                            contentDescription = null,
+                            tint = renk,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .rotate(aci),
+                        )
+                    }
                 }
             }
         }

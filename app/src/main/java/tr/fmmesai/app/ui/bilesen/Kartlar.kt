@@ -101,6 +101,7 @@ fun Bant(
     eylemEtkin: Boolean = true,
     eylem: (() -> Unit)? = null,
     sag: (@Composable () -> Unit)? = null,
+    buyukMetin: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val ek = FmTema.ek
@@ -125,7 +126,12 @@ fun Bant(
         ) {
             Icon(painterResource(ikon ?: varsayilanIkon), contentDescription = null, tint = yazi, modifier = Modifier.size(Olcu.Ikon))
             Spacer(Modifier.width(12.dp))
-            Text(metin, style = MaterialTheme.typography.bodyMedium, color = yazi, modifier = Modifier.weight(1f))
+            Text(
+                metin,
+                style = if (buyukMetin) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
+                color = yazi,
+                modifier = Modifier.weight(1f),
+            )
             if (eylem != null && eylemMetni != null) {
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -146,7 +152,7 @@ fun Bant(
     }
 }
 
-enum class CipTuru { BASARI, UYARI, HATA, ANA, NOTR }
+enum class CipTuru { BASARI, UYARI, HATA, ANA, ANA_KAP, NOTR }
 
 /** Durum çipi: renk + ikon + metin birlikte, 14 sp kalın. */
 @Composable
@@ -163,6 +169,7 @@ fun DurumCipi(
         CipTuru.UYARI -> ek.uyariKap to ek.uyariKapUst
         CipTuru.HATA -> cs.errorContainer to cs.onErrorContainer
         CipTuru.ANA -> cs.primary to ek.vurgu
+        CipTuru.ANA_KAP -> cs.primaryContainer to cs.onPrimaryContainer
         CipTuru.NOTR -> cs.surfaceVariant to cs.onSurfaceVariant
     }
     Surface(modifier = modifier, shape = Kose.Cip, color = zemin, contentColor = yazi) {
@@ -308,9 +315,9 @@ fun BolumBasligi(metin: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Özet kutusu (rapor): sayı + etiket; koyu=true → grafit zemin, sarı sayı. */
+/** Özet kutusu (rapor): sayı + etiket; koyu=true → grafit zemin, sarı sayı. kucuk=true → 22 sp (tek satırda 4 kutu). */
 @Composable
-fun OzetKutusu(deger: String, etiket: String, modifier: Modifier = Modifier, koyu: Boolean = false) {
+fun OzetKutusu(deger: String, etiket: String, modifier: Modifier = Modifier, koyu: Boolean = false, kucuk: Boolean = false) {
     val cs = MaterialTheme.colorScheme
     Surface(
         modifier = modifier,
@@ -318,10 +325,10 @@ fun OzetKutusu(deger: String, etiket: String, modifier: Modifier = Modifier, koy
         color = if (koyu) cs.primary else cs.surface,
         border = BorderStroke(1.5.dp, if (koyu) cs.primary else FmTema.ek.kartKenar),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = if (kucuk) 8.dp else 12.dp, vertical = 10.dp)) {
             Text(
                 deger,
-                style = MaterialTheme.typography.headlineSmall,
+                style = if (kucuk) MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp) else MaterialTheme.typography.headlineSmall,
                 color = if (koyu) FmTema.ek.vurgu else cs.onSurface,
                 maxLines = 1,
             )

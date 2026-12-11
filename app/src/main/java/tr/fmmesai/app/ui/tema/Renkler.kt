@@ -16,8 +16,8 @@ val BasariKap = Color(0xFFD3EEDB)
 val BasariKapUst = Color(0xFF0F4D27)
 val UyariKap = Color(0xFFFFE8A3)
 val UyariKapUst = Color(0xFF4A3300)
-/** Yıllık raporda "ortalamanın üstünde" metni (beyaz kartta ~5,8:1, AA). */
-val UstundeTuruncu = Color(0xFFA34E00)
+/** Yıllık raporda "ortalamanın üstünde" metni + yukarı ok (beyazda 6,5:1, zeminde 5,3:1) — TASARIM-V3 §11. */
+val Bakir = Color(0xFF9A4500)
 
 // Hat renkleri — kaynak: metro.istanbul/Hatlarimiz/TumHatlarimiz (TASARIM-V3 §3.3)
 val HatM2 = Color(0xFF009944)

@@ -145,10 +145,28 @@ object YillikRaporHesabi {
         FarkTuru.USTUNDE -> "ortalamanın ${saatKisa(s.ortalamayaFarkDk)} sa üstünde"
     }
 
-    /** Saat, en çok 1 ondalık, virgüllü: 750 dk → "12,5"; 180 → "3". */
+    /** Saat, 1 ondalık, virgüllü: 750 dk → "12,5"; 480 → "8,0". */
     fun saatKisa(dk: Int): String {
         val onda = (dk / 6.0).roundToInt() // 0,1 saat birimi
-        return if (onda % 10 == 0) "${onda / 10}" else "${onda / 10},${abs(onda % 10)}"
+        return "${onda / 10},${abs(onda % 10)}"
+    }
+
+    /** Tam saate yuvarlanmış (aylık grafik etiketi): 750 dk → "13". */
+    fun saatTam(dk: Int): String = (dk / 60.0).roundToInt().toString()
+
+    /** Sayıya Türkçe belirtme durumu eki: 1'i, 2'si, 3'ü, 6'sı, 9'u, 10'u, 12'si ... ("12 ayın 5'i"). */
+    fun sayiEki(n: Int): String {
+        val son = n % 10
+        val ek = when {
+            n == 0 -> "ı"
+            son == 0 -> when ((n / 10) % 10) { 1, 3 -> "u"; 2, 5 -> "si"; 7, 8 -> "i"; 4, 6, 9 -> "ı"; else -> "ü" }
+            son == 1 || son == 5 || son == 8 -> "i"
+            son == 2 || son == 7 -> "si"
+            son == 3 || son == 4 -> "ü"
+            son == 6 -> "sı"
+            else -> "u" // 9
+        }
+        return "$n'$ek"
     }
 
     // ---------------------------------------------------------------- CSV (§6 kodlama kuralları)

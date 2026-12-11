@@ -43,6 +43,7 @@ fun FmDiyalog(
     baslik: String,
     onKapat: () -> Unit,
     @DrawableRes ikon: Int? = null,
+    altBaslik: String? = null,
     kapatilabilir: Boolean = true,
     tehlikeSeridi: Boolean = false,
     icerik: @Composable ColumnScope.() -> Unit,
@@ -88,7 +89,12 @@ fun FmDiyalog(
                             Icon(painterResource(ikon), contentDescription = null, tint = FmTema.ek.vurgu, modifier = Modifier.size(32.dp))
                             Spacer(Modifier.width(14.dp))
                         }
-                        Text(baslik, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                        Column {
+                            Text(baslik, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            if (altBaslik != null) {
+                                Text(altBaslik, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                            }
+                        }
                     }
                     Box(
                         Modifier

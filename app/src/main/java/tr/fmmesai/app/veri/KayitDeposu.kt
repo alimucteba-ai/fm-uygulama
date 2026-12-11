@@ -157,7 +157,7 @@ class KayitDeposu(
     }
 
     /**
-     * Yıllık rapor verisi (TASARIM §9.3): git/trees (1 istek) → kayitlar/YYYY-MM/*.json blob sha'ları →
+     * Yıllık rapor verisi (TASARIM §9.3): git/trees (1 istek) → kayitlar/YYYY-MM/<kullanici>.json blob sha'ları →
      * yerel önbellekte olmayan blob'lar indirilir. ilerleme(islenenAy, 12). Ağ yoksa cihazdaki son ay dosyaları.
      */
     suspend fun yilKayitlari(yil: Int, ilerleme: (Int, Int) -> Unit): Veri<List<Kayit>> {

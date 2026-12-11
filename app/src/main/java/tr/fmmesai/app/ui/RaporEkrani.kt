@@ -42,6 +42,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import tr.fmmesai.app.ui.tema.FmTema
 import tr.fmmesai.app.R
 import tr.fmmesai.app.ui.bilesen.Bant
 import tr.fmmesai.app.ui.bilesen.BantTuru
@@ -94,22 +99,28 @@ fun rememberCsvEylemleri(vm: AnaViewModel): CsvEylemleri {
     )
 }
 
-/** Saat çubuğu (Yön B): en yükseğe oranla; grafit dolu, açık gri zemin. */
+/**
+ * Saat çubuğu (Yön B, TASARIM-V3 §11.2): 8 dp, 4 dp köşe, zemin Yuzey2, dolgu grafit ve sağ ucunda 5 dp sarı başlık.
+ * Oran en yükseğe göre; 0 ise yalnız zemin görünür.
+ */
 @Composable
 fun SaatCubugu(oran: Float, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    Box(
+    val vurgu = FmTema.ek.vurgu
+    val o = oran.coerceIn(0f, 1f)
+    Canvas(
         modifier
             .fillMaxWidth()
             .height(8.dp)
-            .background(cs.surfaceVariant)
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth(oran.coerceIn(0f, 1f))
-                .fillMaxHeight()
-                .background(cs.primary)
-        )
+        val r = CornerRadius(4.dp.toPx())
+        drawRoundRect(cs.surfaceVariant, cornerRadius = r)
+        if (o > 0f) {
+            val w = size.width * o
+            drawRoundRect(cs.primary, size = Size(w, size.height), cornerRadius = r)
+            val bas = 5.dp.toPx().coerceAtMost(w)
+            drawRect(vurgu, topLeft = Offset(w - bas, 0f), size = Size(bas, size.height))
+        }
     }
 }
 
@@ -138,6 +149,7 @@ fun RaporEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Unit) {
                 secili = tur,
                 onSec = { tur = it },
                 etiket = { it },
+                ikon = { if (it == "Aylık") R.drawable.ik_takvim else R.drawable.ik_rapor },
                 modifier = Modifier.padding(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 12.dp),
             )
             if (tur == "Aylık") {
@@ -172,7 +184,11 @@ fun AylikRapor(vm: AnaViewModel, duzenle: (Kayit) -> Unit, modifier: Modifier = 
     val csvAdi = FmKurallari.csvDosyaAdi(ay.toString(), java.time.LocalDate.now())
 
     Column(modifier.fillMaxSize()) {
-        if (durum.yukleniyor) LinearProgressIndicator(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
+        // Ay seçici sabit; altı kayar (TASARIM-V3 §11.1).
+        Column(Modifier.padding(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 10.dp)) {
+            AySecici(ay) { vm.raporYukle(it) }
+        }
+        if (durum.yukleniyor) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = MaterialTheme.colorScheme.primary)
         LazyColumn(
             contentPadding = PaddingValues(horizontal = Olcu.ListeKenar, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -181,7 +197,6 @@ fun AylikRapor(vm: AnaViewModel, duzenle: (Kayit) -> Unit, modifier: Modifier = 
             ust()
             item(key = "ust") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AySecici(ay) { vm.raporYukle(it) }
                     BolumluSecici(
                         secenekler = YERLESKE_SECENEKLERI,
                         secili = yerleske,

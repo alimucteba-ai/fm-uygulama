@@ -87,7 +87,7 @@ class YillikRaporHesabiTest {
         assertEquals(FarkTuru.USTUNDE, s["9459"]!!.farkTuru)
         assertEquals("ortalamanın 5,5 sa üstünde", YillikRaporHesabi.farkMetni(s["9459"]!!))
         assertEquals(FarkTuru.ALTINDA, s["9461"]!!.farkTuru)
-        assertEquals("ortalamanın 2 sa altında", YillikRaporHesabi.farkMetni(s["9461"]!!))
+        assertEquals("ortalamanın 2,0 sa altında", YillikRaporHesabi.farkMetni(s["9461"]!!))
         assertEquals(-60, s["9460"]!!.ortalamayaFarkDk)
         // ±0,5 sa içinde "ortalamada"
         val esit = YillikRaporHesabi.hesapla(
@@ -149,7 +149,13 @@ class YillikRaporHesabiTest {
     @Test
     fun saat_kisa_bicim() {
         assertEquals("12,5", YillikRaporHesabi.saatKisa(750))
-        assertEquals("3", YillikRaporHesabi.saatKisa(180))
-        assertEquals("0", YillikRaporHesabi.saatKisa(0))
+        assertEquals("8,0", YillikRaporHesabi.saatKisa(480))
+        assertEquals("0,0", YillikRaporHesabi.saatKisa(0))
+        assertEquals("13", YillikRaporHesabi.saatTam(750))
+        assertEquals("0", YillikRaporHesabi.saatTam(20))
+        assertEquals(
+            listOf("1'i", "2'si", "3'ü", "4'ü", "5'i", "6'sı", "7'si", "8'i", "9'u", "10'u", "11'i", "12'si"),
+            (1..12).map { YillikRaporHesabi.sayiEki(it) },
+        )
     }
 }
