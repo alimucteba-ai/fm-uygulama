@@ -229,7 +229,6 @@ fun YillikRapor(vm: AnaViewModel, modifier: Modifier = Modifier) {
                     csvSor = false
                     vm.yillikCsvHazirla(ozet).let { (ad, icerik) -> csv.kaydet(ad, icerik) }
                 }, tur = ButonTuru.IKINCIL, ikon = R.drawable.ik_indir)
-                FmButon("Vazgeç", onClick = { csvSor = false }, tur = ButonTuru.METIN, modifier = Modifier.align(Alignment.CenterHorizontally))
             },
         )
     }
