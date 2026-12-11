@@ -18,6 +18,12 @@ Bu depo **herkese açıktır**; burada kişisel veri (isim, sicil, FM kaydı) bu
 - Uygulama `fm-ayar`'a Git Data API ile yazar: her yazma tek, ebeveynsiz bir commit oluşturur (geçmiş birikmez), diğer dosyalar korunur, yalnızca ilgili kullanıcı kaydı değişir.
 - Açılışta: kayıt silinmişse oturum kapanır ve cihaz verisi silinir; şifre sıfırlanmışsa veya anahtarlar yenilenmişse yeniden giriş istenir.
 
+## v3 (görünüm, yerleşke yetkisi, yıllık rapor)
+
+- **Görünüm:** `F:\SAP Kontrol\fm-tasarim-v3\TASARIM-V3.md` Yön B (hat ve enerji). Her zaman açık tema, grafit üst çubuk + sarı şerit, sarı ana buton (2 dp grafit kenar), en az 56 dp dokunma alanı, büyük yazı. Kod: `ui/tema/*` (renk, tipografi, ölçü), `ui/bilesen/*` (FmButon, FmAlan, SecimKutusu, BolumluSecici, FmKart, Bant, DurumCipi, HatRozeti, FmDiyalog, çizimler), `res/drawable/ik_*.xml` (özgün ikon seti), başlatıcı ikonu A (lacivert zemin). M2/M7 hat rozetleri resmi renklerde, M7 beyaz yazılı (kullanıcı kararı).
+- **Yerleşke yetkisi (TASARIM §9.2):** kullanıcının yerleşkesi meta'daki isteğe bağlı `yerleske` (yönetici atadıysa), yoksa `personel.json`'da sicil eşlemesi. Yönetici M2 ve M7 girer; personel yalnız kendi yerleşkesine girer (seçim adımı yok); yerleşkesi tanımsız personelde FM girişi kapalıdır. Kontrol kaydetme anında da yapılır; kuyruktaki yetkisiz kayıtlar gönderilmez, "Yetki yok" çipiyle kuyrukta kalır. Yönetici **Kullanıcılar** ekranında rozet + kaynak (listeden / atanmış / tanımsız) görür ve "Yerleşke ata" ile değiştirir.
+- **Yıllık rapor (TASARIM §9.3):** Raporlar → Yıllık. Yıl, yerleşke, sıralama (Saat ↑ varsayılan / Adet; ikinci dokunuş yönü çevirir). Aktif personelin tamamı (0 saatliler dahil) + o yıl FM'i olan diğer siciller ("listede yok"). Ortalamaya fark, son FM, saat çubuğu, dokununca 12 aylık dağılım. Veri `git/trees` (tek istek) + blob sha önbelleği ile yüklenir; önbellek cihazda kalır, oturum kapanınca silinir. İsteğe bağlı CSV: `FM-APP-YILLIK_<yıl>_<M2|M7|TUMU>_<tarih>.csv` (Sicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat).
+
 ## Güncelleme uyarısı
 
 Açılışta (ve günde en çok bir kez arka plandan dönüşte) `releases/latest` ve `fm-ayar/surum.json` (`{"en_az_versionCode": n, "not": "..."}`) okunur. Sürüm `en_az_versionCode` altındaysa kapatılamayan "Bu sürüm artık kullanılamıyor" penceresi çıkar ve FM girişi engellenir; yalnızca daha yeni sürüm varsa [İndir] [Sonra] sorulur ("Sonra" o sürüm için 24 saat). İnternet yoksa sessiz geçilir.
@@ -68,6 +74,6 @@ Keystore'un ve biberin yedeği yalnızca `F:\SAP Kontrol\fm-gizli\` altındadır
 - `app/` — uygulama kaynak kodu (Kotlin + Jetpack Compose, Material 3)
   - `kripto/FmKripto.kt` — PBKDF2-HMAC-SHA256 + AES-256-GCM, geçici (biberli) anahtar, meta (Python `fm_ortak.py` ile birebir aynı; Android'e bağımlı değil)
   - `veri/` — GitHub istemcisi (Contents API + Git Data API), `fm-ayar` işlemleri, kullanıcı yönetimi, kayıt kuralları, CSV, çevrimdışı kuyruk
-  - `ui/` — ekranlar
-- `app/src/test/` — JVM birim testleri; `resources/test-vektor.json` (v1) ve `test-vektor-v2.json` (geçici kayıt + meta + test biberi) PC script'iyle üretilir (yoksa ilgili test atlanır)
+  - `ui/` — ekranlar; `ui/tema` (Yön B token'ları), `ui/bilesen` (ortak bileşenler)
+- `app/src/test/` — JVM birim testleri (kripto v1/v2, FM kuralları, ayar kuralları, yerleşke yetkisi, yıllık rapor hesabı); `resources/test-vektor.json` (v1) ve `test-vektor-v2.json` (geçici kayıt + meta + test biberi) PC script'iyle üretilir (yoksa ilgili test atlanır)
 - `config/` — v1 kalıntısı; v2'de kullanıcı ve erişim dosyaları `fm-ayar` deposundadır
