@@ -8,6 +8,12 @@ package tr.fmmesai.app.kripto
  */
 object GeciciSifre {
 
-    /** Geçici şifreyi üretir. Şimdilik normalize edilmiş sicil (kullanıcı adı) döner. */
-    fun uret(sicil: String): String = FmKripto.kullaniciAdiNormal(sicil)
+    /**
+     * Geçici şifreyi üretir. Şimdilik normalize edilmiş sicil döner: trim + küçük harf, tamamı rakamsa
+     * baştaki sıfırlar atılır ("009459" → "9459"); PC'deki gecici_sifre_uret ile aynı.
+     */
+    fun uret(sicil: String): String {
+        val s = FmKripto.kullaniciAdiNormal(sicil)
+        return if (s.isNotEmpty() && s.all { it in '0'..'9' }) s.trimStart('0').ifEmpty { "0" } else s
+    }
 }

@@ -119,6 +119,8 @@ class KriptoV2Test {
     fun gecici_sifre_sicilden_farkli_olabilir() {
         // Karar değişip geçici şifre rastgele kod olursa yalnızca GeciciSifre.uret() değişir; doğrulama aynı kalır.
         assertEquals("9459", GeciciSifre.uret(" 9459 "))
+        assertEquals("9459", GeciciSifre.uret("009459"))
+        assertEquals("0", GeciciSifre.uret("000"))
         val kod = "Ab3xK9pQ2z"
         val g = FmKripto.geciciKayit("9459", kod, k, KullaniciMeta("9459", "İLKER ÖRNEK", "personel"), biber, simdi, iter)
         val kj = kullanicilarJson(g)
