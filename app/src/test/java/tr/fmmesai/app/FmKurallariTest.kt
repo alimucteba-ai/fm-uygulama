@@ -66,10 +66,10 @@ class FmKurallariTest {
     @Test
     fun turkce_arama() {
         val p = Personel(sicil = "00009459", ad = "İLKER ÖRNEK", yerleske = "M2")
-        assertTrue(FmKurallari.personelEslesir(p, "abidin"))
-        assertTrue(FmKurallari.personelEslesir(p, "akyuz"))
+        assertTrue(FmKurallari.personelEslesir(p, "ilker"))
+        assertTrue(FmKurallari.personelEslesir(p, "ornek"))
         assertTrue(FmKurallari.personelEslesir(p, "İlKer  örnek"))
-        assertTrue(FmKurallari.personelEslesir(p, "akyüz abı"))
+        assertTrue(FmKurallari.personelEslesir(p, "örnek ılk"))
         assertTrue(FmKurallari.personelEslesir(p, "9459"))
         assertFalse(FmKurallari.personelEslesir(p, "mehmet"))
         assertEquals("isik", FmKurallari.aramaNormal("IŞIK"))
