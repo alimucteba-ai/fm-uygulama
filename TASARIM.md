@@ -182,3 +182,33 @@ Uygulamadaki "CSV dışa aktar" ve PC'deki `fm_cek.py` **aynı** biçimi üretir
 | A — Android uygulaması + Actions workflow | Android oturumu | `fm-uygulama/` altında derlenebilir proje, `.github/workflows/build.yml`, birim testleri |
 | B — PC script'leri | Script oturumu | `scriptler/fm-app/`: `fm_ortak.py` (kripto), `kullanici.py` (ekle/sil/listele/sifre-sifirla/anahtar-yenile/token-yenile), `personel_yukle.py` (Vardiya 2026_2.xlsm → personel.json), `fm_cek.py` (veri deposu → CSV §6), test vektörü üretimi, `prosedurler/GN-04_fm-uygulama-kurulum.md` |
 | C — GitHub kurulumu, imza anahtarı, entegrasyon testi, yayın | Proje yöneticisi | depolar, secrets, ilk APK |
+
+## 9. v3 (2026-12-11) — görsel tasarım, yerleşke yetkisi, yıllık rapor
+Kullanıcı isteği ve onayı Yönetim oturumu üzerinden (2026-12-11).
+
+### 9.1 Görsel tasarım
+Tek kaynak: `F:\SAP Kontrol\fm-tasarim-v3\TASARIM-V3.md` (+ `ONIZLEME.html`, ikonlar). Kararlar §2.1: **Yön B (Hat ve enerji)**, 2×2 karo ana menü, başlatıcı ikonu **A** (`ic_launcher_on_A.xml`, lacivert `#0A3D6E` zemin), M7 rozeti beyaz yazı (`ik_hat_m7`), **her zaman açık tema**, "Kullanıcı ekle" tam ekran. Uygulama planı §10 (v2'nin son hâline göre gözden geçirilerek). Yeni ekranlar (yıllık özet, yerleşke kilidi) aynı bileşenlerle yapılır.
+
+### 9.2 Yerleşke yetkisi
+- **Kullanıcının yerleşkesi** = meta'daki isteğe bağlı `"yerleske": "M2"|"M7"` (yönetici atadıysa), yoksa `personel.json`'da `sicil == kullanici_adi` kaydının `yerleske` alanı (aktif/pasif fark etmez).
+- `rol=yonetici` → M2 ve M7 serbest (yerleşkesi gösterilir ama kısıt yok).
+- `rol=personel` → yalnız kendi yerleşkesi. Yerleşke seçimi adımı atlanır (doğrudan o yerleşkenin personel listesi; başlıkta hat rozeti). Diğer yerleşke gösterilmez.
+- Yerleşkesi belirlenemeyen personel kullanıcısı → FM girişi **kapalı**: bant "Yerleşkeniz tanımlı değil. FM girmek için yöneticinize başvurun." Kayıtlarım/Ayarlar açık kalır.
+- **Kayıt anında kontrol:** `KayitDeposu` (veya kaydetme kullanım durumu) kaydetme/düzenlemede `yerleskeYetkiliMi(oturum, kayit.yerleske)` çağırır; yetkisizse kayıt yapılmaz, kuyruğa da alınmaz ("Bu yerleşkeye FM girme yetkiniz yok"). Kuyruktaki eski kayıtlar gönderilirken de kontrol edilir; yetkisizler kuyrukta "yetki yok" durumunda kalır (silinmez).
+- Yönetici **Kullanıcılar** ekranı: kartta yerleşke rozeti + kaynak ("listeden" / "atanmış" / "tanımsız"). ⋮ menüsüne **"Yerleşke ata"**: Otomatik (listeden) / M2 / M7 → yalnız meta yeniden yazılır. Kullanıcı ekle ekranında yerleşke listeden otomatik dolar, değiştirilebilir.
+- Uygulama oturum açıkken yerleşkeyi her açılışta (meta + personel.json) yeniden hesaplar.
+- Not: kısıt uygulama tarafındadır (token tüm depoya yazabilir); §3'teki güven modeli geçerli.
+
+### 9.3 Yıllık mesai raporu (yalnız yönetici)
+- Ana menüde **"Raporlar"** karosu → üstte `BolumluSecici`: **Aylık | Yıllık**. (Aylık = v2 raporu.)
+- Yıllık: yıl seçici (‹ 2026 ›), yerleşke `BolumluSecici` (M2 / M7 / Tümü), sıralama `BolumluSecici` (**Saat ↑** varsayılan / Adet ↑; ikinci dokunuşta yön ↓).
+- Satır (personel): baş harf, ad, sicil, hat rozeti; sağda **toplam saat** (22 sp) + FM adedi; altında **son FM tarihi** ve **ortalamaya göre fark** ("ortalamanın 12,5 sa altında" yeşil / "üstünde" turuncu / "ortalamada" ±0,5 sa); B tasarımındaki saat çubuğu (en yükseğe oranla). Dokununca: 12 aylık dağılım (Oca…Ara saat çubukları + sayılar).
+- Kapsam: seçili yerleşkenin **aktif personeli** + o yıl FM kaydı olan diğer siciller (listede yok/pasif → "listede yok" çipi). Hiç FM'i olmayan aktif personel **0 sa, 0 adet, son FM "—"** ile listede.
+- Hesap: `silindi=true` hariç; süre `sure_dk` (ertesi gün dahil, §4 kuralı) ile; kaydın yerleşkesi `kayit.yerleske`; yıl = `tarih` yılı. Ortalama = listedeki kişilerin (0'lar dahil) toplam saat ortalaması. Özet kutuları: personel, FM adedi, toplam saat, ortalama.
+- Sıralama eşitliğinde ad (Türkçe sıralama).
+- Veri yükleme: `GET /repos/{veri}/git/trees/main?recursive=1` (1 istek) → `kayitlar/YYYY-MM/*.json` blob sha'ları → sha'sı yerel önbellekte olmayanlar `git/blobs/{sha}` ile indirilir; önbellek cihazda (kişisel veri cihazda kalır, oturum kapatılınca silinir). İlerleme göstergesi "12 ayın 5'i".
+- İsteğe bağlı: "CSV" düğmesi (Sicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat; §6 kodlama kuralları).
+- Birim testleri: toplama, ertesi gün, silinmiş hariç, 0'lı personel, ortalama farkı, sıralama.
+
+### 9.4 Yayın
+Testler geçer → main'e push → Actions `v1.0.<n>`. `surum.json` `en_az_versionCode` **0 kalır** (kullanıcı istemedikçe); `not` = "Yeni görünüm, yerleşke yetkisi, yıllık rapor".
