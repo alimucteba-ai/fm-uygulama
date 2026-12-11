@@ -15,9 +15,17 @@ val ghSahip: String = (project.findProperty("GH_SAHIP") as String?)?.takeIf { it
 // Sürüm: BUILD_NUMBER (Actions: github.run_number), yoksa 1.
 val derlemeNo: Int = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
 
+// Geçici şifre biberi (TASARIM §3.2): yalnızca ortam değişkeni FM_BIBER'den (GitHub secret); kaynak kodda bulunmaz.
+// Debug / birim test derlemesinde boş kalabilir; release derlemesi biber olmadan durur.
+val fmBiber: String = System.getenv("FM_BIBER")?.trim() ?: ""
+if (fmBiber.any { it == '"' || it == '\\' || it == '$' || it.isWhitespace() }) {
+    throw GradleException("FM_BIBER geçersiz karakter içeriyor (Base64 metni olmalı).")
+}
+
 // Release imzası yalnızca ortam değişkenlerinden okunur; gizli bilgi kaynak koda yazılmaz.
 val imzaDegiskenleri = listOf("KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
 val imzaEksik: List<String> = imzaDegiskenleri.filter { System.getenv(it).isNullOrBlank() }
+val releaseEksik: List<String> = imzaEksik + (if (fmBiber.isEmpty()) listOf("FM_BIBER") else emptyList())
 
 android {
     namespace = "tr.fmmesai.app"
@@ -30,6 +38,7 @@ android {
         versionCode = derlemeNo
         versionName = "1.0.$derlemeNo"
         buildConfigField("String", "GH_SAHIP", "\"$ghSahip\"")
+        buildConfigField("String", "FM_BIBER", "\"$fmBiber\"")
     }
 
     signingConfigs {
@@ -89,12 +98,12 @@ kotlin {
 // İmza bilgisi yoksa release derlemesi anlaşılır bir hatayla durur (debug ve birim testleri etkilenmez).
 tasks.configureEach {
     if (name == "preReleaseBuild") {
-        val eksik = imzaEksik
+        val eksik = releaseEksik
         doFirst {
             if (eksik.isNotEmpty()) {
                 throw GradleException(
-                    "Release imzası için ortam değişkenleri eksik: ${eksik.joinToString(", ")}. " +
-                        "GitHub Actions'ta KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD secret'larını tanımlayın."
+                    "Release derlemesi için ortam değişkenleri eksik: ${eksik.joinToString(", ")}. " +
+                        "GitHub Actions'ta KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD, FM_BIBER secret'larını tanımlayın."
                 )
             }
         }

@@ -53,6 +53,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          FM_BIBER: ${{ secrets.FM_BIBER }}
           GH_SAHIP: ${{ github.repository_owner }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleRelease

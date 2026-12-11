@@ -62,6 +62,21 @@ class YerelDepo(context: Context) {
         get() = prefs.getString("son_kullanici", null)
         set(v) = prefs.edit().putString("son_kullanici", v).apply()
 
+    // Güncelleme denetimi (kişisel veri değil; oturum kapanınca silinmez).
+    private val surumPrefs = context.getSharedPreferences("fm_guncelleme", Context.MODE_PRIVATE)
+
+    var sonGuncellemeKontrolu: Long
+        get() = surumPrefs.getLong("son_kontrol", 0L)
+        set(v) = surumPrefs.edit().putLong("son_kontrol", v).apply()
+
+    var ertelenenSurum: Int
+        get() = surumPrefs.getInt("ertelenen_surum", -1)
+        set(v) = surumPrefs.edit().putInt("ertelenen_surum", v).apply()
+
+    var ertelemeZamani: Long
+        get() = surumPrefs.getLong("erteleme_zamani", 0L)
+        set(v) = surumPrefs.edit().putLong("erteleme_zamani", v).apply()
+
     /** Kullanıcıya ait tüm yerel veriyi siler (önbellek, kuyruk, ayarlar). */
     fun hepsiniSil() {
         kokDizin.deleteRecursively()

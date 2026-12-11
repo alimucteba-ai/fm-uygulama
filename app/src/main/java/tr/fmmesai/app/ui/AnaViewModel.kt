@@ -14,7 +14,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import tr.fmmesai.app.BuildConfig
 import tr.fmmesai.app.FmApp
+import tr.fmmesai.app.kripto.GirisCozumu
+import tr.fmmesai.app.veri.AyarKurallari
 import tr.fmmesai.app.veri.BaslangicSonucu
+import tr.fmmesai.app.veri.GirisSonucu
+import tr.fmmesai.app.veri.IslemHatasi
 import tr.fmmesai.app.veri.FmKurallari
 import tr.fmmesai.app.veri.GirisHatasi
 import tr.fmmesai.app.veri.KaydetDurumu
@@ -34,7 +38,13 @@ sealed interface UygulamaDurumu {
     data object Yukleniyor : UygulamaDurumu
     data class Giris(val mesaj: String?) : UygulamaDurumu
     data class Hazir(val oturum: Oturum) : UygulamaDurumu
+
+    /** Geçici şifreyle girildi; yeni şifre belirlenmeden devam edilemez. */
+    data class SifreBelirle(val kullanici: String, val ad: String) : UygulamaDurumu
 }
+
+/** Güncelleme penceresi (TASARIM §5). zorunlu: kapatılamaz, FM girişi engelli. */
+data class GuncellemeUyarisi(val zorunlu: Boolean, val yeniSurum: Int?, val not: String?)
 
 data class Yukleme<T>(
     val veri: T,
@@ -58,6 +68,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     private val kap = (app as FmApp).kap
     private val oy = kap.oturum
+    private val yonetim = kap.kullaniciYonetimi
     private val depo = kap.kayitDeposu
     private val yerel = kap.yerel
 
@@ -108,6 +119,28 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     private var agDinleyici: ConnectivityManager.NetworkCallback? = null
 
+    /** Geçici girişte çözülen kayıt (yalnız bellekte; yeni şifre belirlenince oturum saklanır). */
+    private var geciciCozum: GirisCozumu? = null
+
+    private val _sifreIsleniyor = MutableStateFlow(false)
+    val sifreIsleniyor: StateFlow<Boolean> = _sifreIsleniyor.asStateFlow()
+
+    private val _sifreHatasi = MutableStateFlow<String?>(null)
+    val sifreHatasi: StateFlow<String?> = _sifreHatasi.asStateFlow()
+
+    private val _guncellemeUyarisi = MutableStateFlow<GuncellemeUyarisi?>(null)
+    val guncellemeUyarisi: StateFlow<GuncellemeUyarisi?> = _guncellemeUyarisi.asStateFlow()
+
+    private val _kullanicilar = MutableStateFlow(Yukleme<List<AyarKurallari.KullaniciSatiri>>(emptyList()))
+    val kullanicilar: StateFlow<Yukleme<List<AyarKurallari.KullaniciSatiri>>> = _kullanicilar.asStateFlow()
+
+    private val _kullaniciIsleniyor = MutableStateFlow(false)
+    val kullaniciIsleniyor: StateFlow<Boolean> = _kullaniciIsleniyor.asStateFlow()
+
+    /** Kullanıcı işlemi sonrası gösterilecek bilgi penceresi metni. */
+    private val _kullaniciBilgi = MutableStateFlow<String?>(null)
+    val kullaniciBilgi: StateFlow<String?> = _kullaniciBilgi.asStateFlow()
+
     val oturum: Oturum? get() = (durum.value as? UygulamaDurumu.Hazir)?.oturum
 
     val surumAdi: String = BuildConfig.VERSION_NAME
@@ -118,6 +151,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     init {
         baslat()
         agiDinle()
+        guncellemeDenetle(sessiz = true)
     }
 
     private fun mesaj(m: String) {
@@ -153,7 +187,6 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         personelYenile()
         telafiYenile()
         kuyruguGonder(sessiz = true)
-        guncellemeDenetle(sessiz = true)
     }
 
     fun giris(kullaniciAdi: String, sifre: String) {
@@ -161,9 +194,17 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _girisIsleniyor.value = true
             try {
-                val o = oy.giris(kullaniciAdi, sifre)
-                depo.yenidenYukle()
-                hazirla(o)
+                when (val s = oy.giris(kullaniciAdi, sifre)) {
+                    is GirisSonucu.Tamam -> {
+                        depo.yenidenYukle()
+                        hazirla(s.oturum)
+                    }
+                    is GirisSonucu.SifreBelirle -> {
+                        geciciCozum = s.cozum
+                        _sifreHatasi.value = null
+                        _durum.value = UygulamaDurumu.SifreBelirle(s.cozum.kullanici, s.cozum.ad)
+                    }
+                }
             } catch (e: GirisHatasi) {
                 _durum.value = UygulamaDurumu.Giris(e.message)
             } catch (e: Exception) {
@@ -172,6 +213,79 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                 _girisIsleniyor.value = false
             }
         }
+    }
+
+    /** İlk giriş: zorunlu yeni şifre (TASARIM §3.3 adım 2). */
+    fun yeniSifreBelirle(yeni: String, tekrar: String) {
+        val c = geciciCozum ?: run {
+            _durum.value = UygulamaDurumu.Giris(null)
+            return
+        }
+        if (_sifreIsleniyor.value) return
+        if (yeni != tekrar) {
+            _sifreHatasi.value = "Yeni şifreler aynı değil."
+            return
+        }
+        AyarKurallari.sifreKuraliHatasi(yeni, c.kullanici)?.let {
+            _sifreHatasi.value = it
+            return
+        }
+        viewModelScope.launch {
+            _sifreIsleniyor.value = true
+            _sifreHatasi.value = null
+            try {
+                val o = oy.yeniSifreBelirle(c, yeni)
+                geciciCozum = null
+                depo.yenidenYukle()
+                hazirla(o)
+                mesaj("Yeni şifreniz kaydedildi")
+            } catch (e: IslemHatasi) {
+                _sifreHatasi.value = e.message
+            } catch (e: Exception) {
+                _sifreHatasi.value = "Beklenmeyen hata: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                _sifreIsleniyor.value = false
+            }
+        }
+    }
+
+    fun geciciGirisIptal() {
+        geciciCozum = null
+        _sifreHatasi.value = null
+        _durum.value = UygulamaDurumu.Giris(null)
+    }
+
+    /** Ayarlar → Şifre değiştir. Başarılıysa tamam() çağrılır. */
+    fun sifreDegistir(eski: String, yeni: String, tekrar: String, tamam: () -> Unit) {
+        if (_sifreIsleniyor.value) return
+        if (yeni != tekrar) {
+            _sifreHatasi.value = "Yeni şifreler aynı değil."
+            return
+        }
+        val o = oturum ?: return
+        AyarKurallari.sifreKuraliHatasi(yeni, o.kullanici)?.let {
+            _sifreHatasi.value = it
+            return
+        }
+        viewModelScope.launch {
+            _sifreIsleniyor.value = true
+            _sifreHatasi.value = null
+            try {
+                oy.sifreDegistir(eski, yeni)
+                mesaj("Şifreniz değiştirildi")
+                tamam()
+            } catch (e: IslemHatasi) {
+                _sifreHatasi.value = e.message
+            } catch (e: Exception) {
+                _sifreHatasi.value = "Beklenmeyen hata: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                _sifreIsleniyor.value = false
+            }
+        }
+    }
+
+    fun sifreHatasiTemizle() {
+        _sifreHatasi.value = null
     }
 
     fun cikis() {
@@ -188,6 +302,8 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun uygulamaOnde() {
         if (oturum != null && kuyruk.value.isNotEmpty()) kuyruguGonder(sessiz = true)
+        // Arka plandan gelince güncelleme denetimi günde en çok bir kez.
+        if (System.currentTimeMillis() - yerel.sonGuncellemeKontrolu > GUN_MS) guncellemeDenetle(sessiz = true)
     }
 
     private fun agiDinle() {
@@ -253,21 +369,64 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Güncelleme denetimi (TASARIM §5): releases/latest + fm-ayar/surum.json (token'sız).
+     * sessiz = true: internet yok / hata ise hiçbir şey gösterilmez; "Sonra" ertelemesi geçerlidir.
+     */
     fun guncellemeDenetle(sessiz: Boolean) {
+        if (!oy.yapilandirildi) return
         viewModelScope.launch {
-            try {
-                val s = kap.github.sonSurum(oy.sahip)
-                if (s != null && s.numara > surumKodu) {
-                    _guncelleme.value = s
-                    if (!sessiz) mesaj("Yeni sürüm var: ${s.etiket}")
-                } else {
-                    _guncelleme.value = null
+            val enSon = try {
+                kap.github.sonSurum(oy.sahip)
+            } catch (e: Exception) {
+                null
+            }
+            val sinir = try {
+                kap.ayar.surumSiniri(oy.sahip)
+            } catch (e: Exception) {
+                null
+            }
+            if (enSon == null && sinir == null) {
+                if (!sessiz) mesaj("Güncelleme denetlenemedi (internet yok veya erişilemedi)")
+                return@launch
+            }
+            yerel.sonGuncellemeKontrolu = System.currentTimeMillis()
+            val karar = AyarKurallari.guncellemeKarari(surumKodu, enSon?.numara, sinir?.enAz ?: 0)
+            _guncelleme.value = if (karar.yeniSurum != null) enSon else null
+            when {
+                karar.zorunlu -> {
+                    _guncellemeUyarisi.value = GuncellemeUyarisi(true, karar.yeniSurum, sinir?.not)
+                }
+                karar.yeniSurum != null -> {
+                    val ertelendi = AyarKurallari.ertelemeGecerli(
+                        yerel.ertelenenSurum, yerel.ertelemeZamani, karar.yeniSurum, System.currentTimeMillis(),
+                    )
+                    if (!sessiz || !ertelendi) _guncellemeUyarisi.value = GuncellemeUyarisi(false, karar.yeniSurum, null)
+                }
+                else -> {
+                    _guncellemeUyarisi.value = null
                     if (!sessiz) mesaj("Uygulama güncel (sürüm $surumAdi)")
                 }
-            } catch (e: Exception) {
-                if (!sessiz) mesaj("Güncelleme denetlenemedi: ${if (e is java.io.IOException) "internet yok" else e.message}")
             }
         }
+    }
+
+    val zorunluGuncelleme: Boolean get() = _guncellemeUyarisi.value?.zorunlu == true
+
+    /** "Sonra": bu sürüm 24 saat tekrar sorulmaz. Zorunlu pencere kapatılamaz. */
+    fun guncellemeSonra() {
+        val u = _guncellemeUyarisi.value ?: return
+        if (u.zorunlu) return
+        u.yeniSurum?.let {
+            yerel.ertelenenSurum = it
+            yerel.ertelemeZamani = System.currentTimeMillis()
+        }
+        _guncellemeUyarisi.value = null
+    }
+
+    /** "İndir" sonrası (zorunlu değilse) pencere kapanır. */
+    fun guncellemeIndirildi() {
+        if (_guncellemeUyarisi.value?.zorunlu != true) _guncellemeUyarisi.value = null
     }
 
     fun yerleskeSec(y: String) {
@@ -292,6 +451,10 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         val o = oturum ?: return
         val f = _form.value ?: return
         if (_kayitIslemi.value == KayitIslemi.Isleniyor) return
+        if (zorunluGuncelleme) {
+            _kayitIslemi.value = KayitIslemi.Hata("Bu sürüm artık kullanılamıyor. Güncel uygulamayı indirin.")
+            return
+        }
         val simdi = FmKurallari.simdi()
         val ertesi = FmKurallari.ertesiGun(baslangic, bitis)
         val sure = FmKurallari.sureDk(baslangic, bitis)
@@ -414,4 +577,68 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun mesajGoster(m: String) = mesaj(m)
+
+    // ------------------------------------------------------------------ kullanıcılar (yönetici, §3.4)
+
+    fun kullanicilarYukle() {
+        if (oturum?.yonetici != true) return
+        viewModelScope.launch {
+            _kullanicilar.value = _kullanicilar.value.copy(yukleniyor = true, hata = null)
+            _kullanicilar.value = try {
+                Yukleme(yonetim.listele())
+            } catch (e: Exception) {
+                _kullanicilar.value.copy(yukleniyor = false, hata = e.message ?: "Liste alınamadı")
+            }
+        }
+    }
+
+    private fun kullaniciIslemi(blok: suspend () -> String?) {
+        if (_kullaniciIsleniyor.value) return
+        viewModelScope.launch {
+            _kullaniciIsleniyor.value = true
+            try {
+                blok()?.let { _kullaniciBilgi.value = it }
+            } catch (e: IslemHatasi) {
+                _kullaniciBilgi.value = e.message
+            } catch (e: Exception) {
+                _kullaniciBilgi.value = "İşlem yapılamadı: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                _kullaniciIsleniyor.value = false
+            }
+            kullanicilarYukle()
+        }
+    }
+
+    private fun geciciSifreMetni(kullanici: String) =
+        "Kullanıcı adı ve geçici şifre: $kullanici. 7 gün içinde giriş yapıp yeni şifre belirlemeli."
+
+    fun kullaniciEkle(sicil: String, ad: String, rol: String) = kullaniciIslemi {
+        val k = yonetim.ekle(sicil, ad, rol)
+        "Kullanıcı eklendi.\n" + geciciSifreMetni(k)
+    }
+
+    fun kullaniciSifreSifirla(satir: AyarKurallari.KullaniciSatiri) = kullaniciIslemi {
+        val k = yonetim.sifreSifirla(satir)
+        "Şifre sıfırlandı.\n" + geciciSifreMetni(k)
+    }
+
+    fun kullaniciRolDegistir(satir: AyarKurallari.KullaniciSatiri, rol: String) = kullaniciIslemi {
+        yonetim.rolDegistir(satir, rol)
+        mesaj("Rol değiştirildi")
+        null
+    }
+
+    fun kullaniciSil(satir: AyarKurallari.KullaniciSatiri) = kullaniciIslemi {
+        yonetim.sil(satir)
+        mesaj("Kullanıcı silindi")
+        null
+    }
+
+    fun kullaniciBilgiKapat() {
+        _kullaniciBilgi.value = null
+    }
+
+    private companion object {
+        const val GUN_MS = 24L * 60 * 60 * 1000
+    }
 }

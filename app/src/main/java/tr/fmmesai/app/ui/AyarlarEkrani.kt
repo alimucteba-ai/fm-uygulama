@@ -32,7 +32,7 @@ import tr.fmmesai.app.veri.Oturum
 
 /** Ayarlar / Hakkında — TASARIM §5.7. */
 @Composable
-fun AyarlarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
+fun AyarlarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit, sifreDegistir: () -> Unit) {
     val kuyruk by vm.kuyruk.collectAsState()
     val guncelleme by vm.guncelleme.collectAsState()
     var cikisSor by remember { mutableStateOf(false) }
@@ -52,6 +52,7 @@ fun AyarlarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                     Text("Kullanıcı", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text("${oturum.ad} (${oturum.kullanici})", style = MaterialTheme.typography.titleMedium)
                     Text(if (oturum.yonetici) "Rol: Yönetici" else "Rol: Personel")
+                    Text("Kullanıcı adı: ${oturum.kullanici}")
                     Text("Gönderilmemiş kayıt: ${kuyruk.size}")
                 }
             }
@@ -62,6 +63,9 @@ fun AyarlarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                     Text("Fazla mesai kayıtları güvenli veri deposunda tutulur; güncelleme veri kaybına yol açmaz.")
                     guncelleme?.let { Text("Yeni sürüm var: ${it.etiket}", color = MaterialTheme.colorScheme.error) }
                 }
+            }
+            OutlinedButton(onClick = sifreDegistir, modifier = Modifier.fillMaxWidth().height(50.dp)) {
+                Text("Şifre değiştir")
             }
             OutlinedButton(onClick = { vm.guncellemeDenetle(sessiz = false) }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
                 Text("Güncellemeleri denetle")

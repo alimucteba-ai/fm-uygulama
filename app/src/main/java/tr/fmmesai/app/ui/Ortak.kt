@@ -119,4 +119,13 @@ fun tarihMetni(tarih: String): String = try {
 
 fun tarihMetni(tarih: LocalDate): String = tarih.format(tarihGoster)
 
+private val tarihSaatGoster: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm", trLocale)
+
+/** ISO-8601 ofsetli zaman → "GG.AA.YYYY SS:DD". */
+fun tarihSaatMetni(iso: String): String = try {
+    java.time.OffsetDateTime.parse(iso).format(tarihSaatGoster)
+} catch (e: Exception) {
+    iso
+}
+
 fun ayMetni(ay: YearMonth): String = ay.format(ayGoster).replaceFirstChar { it.titlecase(trLocale) }

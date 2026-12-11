@@ -15,8 +15,11 @@ import org.junit.Test
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.kripto.KriptoHatasi
 import java.nio.charset.StandardCharsets
+import java.time.OffsetDateTime
 
 class KriptoTest {
+
+    private val simdi: OffsetDateTime = OffsetDateTime.parse("2026-12-11T12:00:00+03:00")
 
     private fun hexBayt(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
@@ -65,10 +68,12 @@ class KriptoTest {
 
     @Test
     fun python_ile_uretilmis_giris_cozulur() {
-        val c = FmKripto.girisCoz(ornekKullanicilar, ornekErisim, " Ali.Veli ", "Şifre-123")
-        assertEquals("ali.veli", c.kullanici.kullanici)
-        assertEquals("Ali Veli", c.kullanici.ad)
-        assertEquals("yonetici", c.kullanici.rol)
+        // v1 kaydı (meta yok): ad/rol ct'den okunur.
+        val c = FmKripto.girisCoz(ornekKullanicilar, ornekErisim, " Ali.Veli ", "Şifre-123", "", simdi)
+        assertEquals("ali.veli", c.kullanici)
+        assertEquals("Ali Veli", c.ad)
+        assertEquals("yonetici", c.rol)
+        assertEquals(false, c.gecici)
         assertArrayEquals(ByteArray(32) { (it + 32).toByte() }, c.anahtar)
         assertEquals("github_pat_TEST", c.erisim.token)
         assertEquals("ornek/fm-veri", c.erisim.veriRepo)
@@ -77,7 +82,7 @@ class KriptoTest {
     @Test
     fun yanlis_sifre_reddedilir() {
         try {
-            FmKripto.girisCoz(ornekKullanicilar, ornekErisim, "ali.veli", "yanlis")
+            FmKripto.girisCoz(ornekKullanicilar, ornekErisim, "ali.veli", "yanlis", "", simdi)
             fail("Yanlış şifre kabul edildi")
         } catch (e: KriptoHatasi) {
             assertEquals("Kullanıcı adı veya şifre hatalı", e.message)
@@ -87,7 +92,7 @@ class KriptoTest {
     @Test
     fun bilinmeyen_kullanici_reddedilir() {
         try {
-            FmKripto.girisCoz(ornekKullanicilar, ornekErisim, "yok.boyle", "Şifre-123")
+            FmKripto.girisCoz(ornekKullanicilar, ornekErisim, "yok.boyle", "Şifre-123", "", simdi)
             fail("Bilinmeyen kullanıcı kabul edildi")
         } catch (e: KriptoHatasi) {
             assertEquals("Kullanıcı adı veya şifre hatalı", e.message)
@@ -118,13 +123,15 @@ class KriptoTest {
             erisimJson = icerik(kok["erisim"]),
             kullaniciAdi = alan(kok, "kullanici"),
             sifre = alan(kok, "sifre"),
+            biber = "",
+            simdi = simdi,
         )
         val beklenen = kok["beklenen"]?.jsonObject ?: throw AssertionError("test-vektor.json: 'beklenen' yok")
-        assertEquals(alan(beklenen, "rol"), c.kullanici.rol)
-        assertEquals(alan(beklenen, "ad"), c.kullanici.ad)
+        assertEquals(alan(beklenen, "rol"), c.rol)
+        assertEquals(alan(beklenen, "ad"), c.ad)
         assertEquals(alan(beklenen, "token"), c.erisim.token)
         assertEquals(alan(beklenen, "veri_repo"), c.erisim.veriRepo)
-        assertEquals(FmKripto.kullaniciAdiNormal(alan(kok, "kullanici")), c.kullanici.kullanici)
+        assertEquals(FmKripto.kullaniciAdiNormal(alan(kok, "kullanici")), c.kullanici)
     }
 
     @Test

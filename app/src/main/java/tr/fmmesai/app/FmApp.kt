@@ -3,8 +3,10 @@ package tr.fmmesai.app
 import android.app.Application
 import okhttp3.OkHttpClient
 import tr.fmmesai.app.kripto.CihazKasasi
+import tr.fmmesai.app.veri.AyarDeposu
 import tr.fmmesai.app.veri.GitHubIstemci
 import tr.fmmesai.app.veri.KayitDeposu
+import tr.fmmesai.app.veri.KullaniciYonetimi
 import tr.fmmesai.app.veri.OturumYoneticisi
 import tr.fmmesai.app.veri.YerelDepo
 import java.util.concurrent.TimeUnit
@@ -30,6 +32,8 @@ class Kap(app: Application) {
     val github = GitHubIstemci(http)
     val yerel = YerelDepo(app)
     val kasa = CihazKasasi(app)
-    val oturum = OturumYoneticisi(github, kasa, yerel)
+    val ayar = AyarDeposu(github, yerel)
+    val oturum = OturumYoneticisi(github, ayar, kasa, yerel)
     val kayitDeposu = KayitDeposu(github, yerel) { oturum.oturum }
+    val kullaniciYonetimi = KullaniciYonetimi(ayar, oturum)
 }

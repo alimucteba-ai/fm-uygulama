@@ -26,11 +26,14 @@ private object Rota {
     const val KAYITLARIM = "kayitlarim"
     const val RAPOR = "rapor"
     const val AYARLAR = "ayarlar"
+    const val KULLANICILAR = "kullanicilar"
+    const val SIFRE = "sifre"
 }
 
 @Composable
 fun UygulamaKoku(vm: AnaViewModel) {
     val durum by vm.durum.collectAsState()
+    val guncellemeUyarisi by vm.guncellemeUyarisi.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
         vm.mesajlar.collect { snackbar.showSnackbar(it) }
@@ -40,6 +43,7 @@ fun UygulamaKoku(vm: AnaViewModel) {
             is UygulamaDurumu.Yukleniyor -> YukleniyorKutusu("Oturum denetleniyor…")
             is UygulamaDurumu.Giris -> GirisEkrani(vm, d.mesaj)
             is UygulamaDurumu.Hazir -> AnaNavigasyon(vm, d.oturum)
+            is UygulamaDurumu.SifreBelirle -> YeniSifreEkrani(vm, d.kullanici, d.ad)
         }
         SnackbarHost(
             snackbar,
@@ -49,6 +53,7 @@ fun UygulamaKoku(vm: AnaViewModel) {
                 .imePadding(),
         )
     }
+    guncellemeUyarisi?.let { GuncellemeDiyalogu(vm, it) }
 }
 
 @Composable
@@ -66,6 +71,7 @@ private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
                 kayitlarimaGit = { nav.navigate(Rota.KAYITLARIM) },
                 raporaGit = { nav.navigate(Rota.RAPOR) },
                 ayarlaraGit = { nav.navigate(Rota.AYARLAR) },
+                kullanicilaraGit = { nav.navigate(Rota.KULLANICILAR) },
             )
         }
         composable(Rota.PERSONEL) {
@@ -117,7 +123,18 @@ private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
             )
         }
         composable(Rota.AYARLAR) {
-            AyarlarEkrani(vm = vm, oturum = oturum, geri = { nav.popBackStack() })
+            AyarlarEkrani(
+                vm = vm,
+                oturum = oturum,
+                geri = { nav.popBackStack() },
+                sifreDegistir = { nav.navigate(Rota.SIFRE) },
+            )
+        }
+        composable(Rota.KULLANICILAR) {
+            KullanicilarEkrani(vm = vm, oturum = oturum, geri = { nav.popBackStack() })
+        }
+        composable(Rota.SIFRE) {
+            SifreDegistirEkrani(vm = vm, geri = { nav.popBackStack() })
         }
     }
 }

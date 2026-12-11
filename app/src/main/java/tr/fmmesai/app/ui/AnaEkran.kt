@@ -42,6 +42,7 @@ fun AnaEkran(
     kayitlarimaGit: () -> Unit,
     raporaGit: () -> Unit,
     ayarlaraGit: () -> Unit,
+    kullanicilaraGit: () -> Unit,
 ) {
     val sonYerleske by vm.yerleske.collectAsState()
     val kuyruk by vm.kuyruk.collectAsState()
@@ -119,6 +120,9 @@ fun AnaEkran(
             if (oturum.yonetici) {
                 OutlinedButton(onClick = raporaGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                     Text("Aylık rapor")
+                }
+                OutlinedButton(onClick = kullanicilaraGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Text("Kullanıcılar")
                 }
             }
             OutlinedButton(onClick = ayarlaraGit, modifier = Modifier.fillMaxWidth().height(52.dp)) {

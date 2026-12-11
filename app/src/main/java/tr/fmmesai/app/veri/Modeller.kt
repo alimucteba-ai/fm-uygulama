@@ -67,6 +67,8 @@ data class Oturum(
     val token: String,
     val veriRepo: String,
     val h: String,
+    /** v2: fm-ayar deposu (v1 oturumlarında yok → "<GH_SAHIP>/fm-ayar"). */
+    val ayarRepo: String? = null,
 ) {
     val yonetici: Boolean get() = rol == "yonetici"
 }
