@@ -68,12 +68,13 @@ data class KullaniciBilgisi(
     val rol: String? = null,
 )
 
-/** `meta` çözülünce. */
+/** `meta` çözülünce. yerleske (v3, isteğe bağlı): yöneticinin atadığı "M2" / "M7"; yoksa personel.json'dan. */
 @Serializable
 data class KullaniciMeta(
     val kullanici: String,
     val ad: String,
     val rol: String,
+    val yerleske: String? = null,
 )
 
 @Serializable
@@ -100,6 +101,8 @@ class GirisCozumu(
     val erisim: ErisimBilgisi,
     /** true: geçici şifreyle girildi, yeni şifre belirlenmeli. */
     val gecici: Boolean,
+    /** meta'daki atanmış yerleşke (yoksa null; personel.json'dan hesaplanır). */
+    val yerleske: String? = null,
 ) {
     val hash: String get() = kayit.h
 }
@@ -277,9 +280,16 @@ object FmKripto {
         }
     }
 
+    /** meta düz metni: {"kullanici","ad","rol"} + atanmışsa "yerleske" (null alan yazılmaz). */
+    fun metaMetni(meta: KullaniciMeta): String = buildJsonObject {
+        put("kullanici", meta.kullanici)
+        put("ad", meta.ad)
+        put("rol", meta.rol)
+        meta.yerleske?.takeIf { it.isNotBlank() }?.let { put("yerleske", it) }
+    }.toString()
+
     /** meta şifreler: (meta_iv, meta). */
-    fun metaSifrele(k: ByteArray, meta: KullaniciMeta): Pair<String, String> =
-        sifrele(k, yazJson.encodeToString(KullaniciMeta.serializer(), meta))
+    fun metaSifrele(k: ByteArray, meta: KullaniciMeta): Pair<String, String> = sifrele(k, metaMetni(meta))
 
     /** erisim.enc içeriğini ana anahtar K ile çözer. K uyuşmazsa KriptoHatasi(ERISIM). */
     fun erisimCoz(dosya: ErisimDosyasi, k: ByteArray): ErisimBilgisi {
@@ -386,6 +396,7 @@ object FmKripto {
             anahtar = k,
             erisim = erisim,
             gecici = kayit.gecici,
+            yerleske = meta?.yerleske?.takeIf { it.isNotBlank() },
         )
     }
 }

@@ -66,11 +66,19 @@ import tr.fmmesai.app.veri.AyarKurallari.KullaniciDurumu
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import tr.fmmesai.app.veri.FmKurallari
 import tr.fmmesai.app.veri.Oturum
+import tr.fmmesai.app.veri.YerleskeKurallari
 
 private sealed interface KullaniciOnayi {
     data class Sifirla(val satir: KullaniciSatiri) : KullaniciOnayi
     data class Rol(val satir: KullaniciSatiri, val yeniRol: String) : KullaniciOnayi
     data class Sil(val satir: KullaniciSatiri) : KullaniciOnayi
+    data class YerleskeAta(val satir: KullaniciSatiri) : KullaniciOnayi
+}
+
+private fun kaynakMetni(k: YerleskeKurallari.Kaynak) = when (k) {
+    YerleskeKurallari.Kaynak.ATANMIS -> "atanmış"
+    YerleskeKurallari.Kaynak.LISTEDEN -> "listeden"
+    YerleskeKurallari.Kaynak.TANIMSIZ -> "tanımsız"
 }
 
 private fun rolMetni(rol: String?) = when (rol) {
@@ -86,6 +94,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     val durum by vm.kullanicilar.collectAsState()
     val isleniyor by vm.kullaniciIsleniyor.collectAsState()
     val bilgi by vm.kullaniciBilgi.collectAsState()
+    val personel by vm.personel.collectAsState()
     var ekleAcik by remember { mutableStateOf(false) }
     var onay by remember { mutableStateOf<KullaniciOnayi?>(null) }
 
@@ -135,6 +144,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                 items(durum.veri, key = { it.kayit.h }) { s ->
                     KullaniciKarti(
                         satir = s,
+                        yerleske = s.meta?.let { m -> YerleskeKurallari.kullaniciYerleskesi(m.yerleske, m.kullanici, personel.veri) },
                         ben = s.kayit.h.equals(oturum.h, ignoreCase = true),
                         etkin = !isleniyor,
                         sec = { onay = it },
@@ -145,13 +155,37 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     }
 
     if (ekleAcik) {
-        KullaniciEkleEkrani(vm, kapat = { ekleAcik = false }) { sicil, ad, rol ->
+        KullaniciEkleEkrani(vm, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
             ekleAcik = false
-            vm.kullaniciEkle(sicil, ad, rol)
+            vm.kullaniciEkle(sicil, ad, rol, yerleske)
         }
     }
 
-    onay?.let { o ->
+    (onay as? KullaniciOnayi.YerleskeAta)?.let { o ->
+        val m = o.satir.meta
+        val listeden = m?.let { YerleskeKurallari.kullaniciYerleskesi(null, it.kullanici, personel.veri).yerleske }
+        FmDiyalog(
+            baslik = "Yerleşke ata",
+            onKapat = { onay = null },
+            ikon = R.drawable.ik_yerleske,
+            icerik = {
+                DiyalogMetni("${m?.ad} (${m?.kullanici}) hangi yerleşkeye FM girebilsin? Yalnız kullanıcı bilgisi (meta) yeniden yazılır.")
+                YerleskeSecenegi("Otomatik (listeden: ${listeden ?: "tanımsız"})", null, m?.yerleske == null) {
+                    onay = null
+                    vm.kullaniciYerleskeAta(o.satir, null)
+                }
+                for (y in YerleskeKurallari.YERLESKELER) {
+                    YerleskeSecenegi(y, y, YerleskeKurallari.normal(m?.yerleske) == y) {
+                        onay = null
+                        vm.kullaniciYerleskeAta(o.satir, y)
+                    }
+                }
+            },
+            butonlar = { FmButon("Vazgeç", onClick = { onay = null }, tur = ButonTuru.IKINCIL) },
+        )
+    }
+
+    onay?.takeIf { it !is KullaniciOnayi.YerleskeAta }?.let { o ->
         val baslik: String
         val metin: String
         val dugme: String
@@ -182,6 +216,14 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                 ikon = R.drawable.ik_sil
                 tehlike = true
             }
+            is KullaniciOnayi.YerleskeAta -> {
+                // Bu tür yukarıda ayrı pencerede gösterilir (takeIf ile buraya gelmez).
+                baslik = ""
+                metin = ""
+                dugme = ""
+                ikon = R.drawable.ik_yerleske
+                tehlike = false
+            }
         }
         FmDiyalog(
             baslik = baslik,
@@ -197,6 +239,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                             is KullaniciOnayi.Sifirla -> vm.kullaniciSifreSifirla(o.satir)
                             is KullaniciOnayi.Rol -> vm.kullaniciRolDegistir(o.satir, o.yeniRol)
                             is KullaniciOnayi.Sil -> vm.kullaniciSil(o.satir)
+                            is KullaniciOnayi.YerleskeAta -> Unit
                         }
                     },
                     tur = if (tehlike) ButonTuru.TEHLIKE else ButonTuru.ANA,
@@ -219,7 +262,13 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
 }
 
 @Composable
-private fun KullaniciKarti(satir: KullaniciSatiri, ben: Boolean, etkin: Boolean, sec: (KullaniciOnayi) -> Unit) {
+private fun KullaniciKarti(
+    satir: KullaniciSatiri,
+    yerleske: YerleskeKurallari.Bilgi?,
+    ben: Boolean,
+    etkin: Boolean,
+    sec: (KullaniciOnayi) -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     val m = satir.meta
     val cs = MaterialTheme.colorScheme
@@ -237,7 +286,17 @@ private fun KullaniciKarti(satir: KullaniciSatiri, ben: Boolean, etkin: Boolean,
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                 )
-                RolCipi(m?.rol)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RolCipi(m?.rol)
+                    yerleske?.yerleske?.let { HatRozeti(it, boyut = 28.dp) }
+                    if (yerleske != null) {
+                        DurumCipi(
+                            kaynakMetni(yerleske.kaynak),
+                            if (yerleske.kaynak == YerleskeKurallari.Kaynak.TANIMSIZ) CipTuru.UYARI else CipTuru.NOTR,
+                            ikon = R.drawable.ik_yerleske,
+                        )
+                    }
+                }
                 when (satir.durum) {
                     KullaniciDurumu.AKTIF -> DurumCipi("Aktif", CipTuru.BASARI, ikon = R.drawable.ik_onay)
                     KullaniciDurumu.ILK_GIRIS_BEKLENIYOR -> DurumCipi(
@@ -268,6 +327,12 @@ private fun KullaniciKarti(satir: KullaniciSatiri, ben: Boolean, etkin: Boolean,
                             sec(KullaniciOnayi.Rol(satir, yeniRol))
                         }
                     }
+                    if (m != null) {
+                        MenuOgesi(R.drawable.ik_yerleske, "Yerleşke ata") {
+                            menu = false
+                            sec(KullaniciOnayi.YerleskeAta(satir))
+                        }
+                    }
                     MenuOgesi(R.drawable.ik_sil, "Sil", enabled = !ben, tehlike = true) {
                         menu = false
                         sec(KullaniciOnayi.Sil(satir))
@@ -293,12 +358,17 @@ fun MenuOgesi(ikon: Int, metin: String, enabled: Boolean = true, tehlike: Boolea
 
 /** Kullanıcı ekle — tam ekran pencere (V3 §7-11): arama, sonuçlar, Sicil + Ad, Rol; altta Vazgeç / Ekle. */
 @Composable
-private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (String, String, String) -> Unit) {
+private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (String, String, String, String?) -> Unit) {
     val personel by vm.personel.collectAsState()
     var sorgu by remember { mutableStateOf("") }
     var sicil by remember { mutableStateOf("") }
     var ad by remember { mutableStateOf("") }
     var rol by remember { mutableStateOf("personel") }
+    // "Otomatik" = meta'ya yazılmaz, personel listesinden hesaplanır; M2/M7 = atanmış.
+    var yerleskeSecimi by remember { mutableStateOf("Otomatik") }
+    val listeden = remember(personel.veri, sicil) {
+        if (sicil.isBlank()) null else YerleskeKurallari.kullaniciYerleskesi(null, sicil, personel.veri).yerleske
+    }
     val bulunan = remember(personel.veri, sorgu) {
         if (sorgu.isBlank()) emptyList()
         else personel.veri.filter { FmKurallari.personelEslesir(it, sorgu) }.take(20)
@@ -322,7 +392,7 @@ private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (Stri
                         FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
                         FmButon(
                             "Ekle",
-                            onClick = { ekle(sicil, ad.trim(), rol) },
+                            onClick = { ekle(sicil, ad.trim(), rol, yerleskeSecimi.takeIf { it != "Otomatik" }) },
                             ikon = R.drawable.ik_ekle,
                             enabled = gecerli,
                             modifier = Modifier.weight(1f),
@@ -397,6 +467,26 @@ private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (Stri
                             etiket = { rolMetni(it) },
                         )
                     }
+                    Column {
+                        AlanEtiketi("Yerleşke")
+                        BolumluSecici(
+                            secenekler = listOf("Otomatik", "M2", "M7"),
+                            secili = yerleskeSecimi,
+                            onSec = { yerleskeSecimi = it },
+                            etiket = { it },
+                            rozet = { if (it == "Otomatik") null else it },
+                        )
+                        Text(
+                            if (yerleskeSecimi == "Otomatik") {
+                                "Otomatik: personel listesinden " + (listeden?.let { "($it)" } ?: "— listede yok, yerleşke tanımsız olur")
+                            } else {
+                                "Atanmış: $yerleskeSecimi (listeden bağımsız)"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                     Bant(
                         "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
                             "kişi ilk girişte kendi şifresini belirler.",
@@ -404,6 +494,34 @@ private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (Stri
                     )
                 }
             }
+        }
+    }
+}
+
+/** Yerleşke ata seçeneği: 56 dp, rozetli; seçili olan grafit dolu. */
+@Composable
+private fun YerleskeSecenegi(metin: String, rozet: String?, secili: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = Olcu.DokunmaEnAz),
+        shape = Kose.Kart,
+        color = if (secili) cs.primary else cs.surfaceVariant,
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (rozet != null) {
+                HatRozeti(rozet, boyut = 32.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                metin,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (secili) FmTema.ek.vurgu else cs.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            if (secili) Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = FmTema.ek.vurgu)
         }
     }
 }

@@ -31,6 +31,7 @@ import tr.fmmesai.app.veri.Personel
 import tr.fmmesai.app.veri.SurumBilgisi
 import tr.fmmesai.app.veri.TelafiTurleri
 import tr.fmmesai.app.veri.TelafiVarsayilan
+import tr.fmmesai.app.veri.YerleskeKurallari
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
@@ -80,6 +81,13 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     val girisIsleniyor: StateFlow<Boolean> = _girisIsleniyor.asStateFlow()
 
     val kuyruk: StateFlow<List<KuyrukOgesi>> = depo.kuyruk
+
+    /** Kuyrukta yerleşke yetkisi olmadığı için bekleyen kayıtlar (TASARIM §9.2). */
+    val yetkisizKayitlar: StateFlow<Set<String>> = depo.yetkisiz
+
+    private val _yerleskeBilgisi = MutableStateFlow(YerleskeKurallari.Bilgi(null, YerleskeKurallari.Kaynak.TANIMSIZ))
+    /** Oturum açık kullanıcının yerleşkesi (meta + personel.json; her açılışta ve liste yenilenince hesaplanır). */
+    val yerleskeBilgisi: StateFlow<YerleskeKurallari.Bilgi> = _yerleskeBilgisi.asStateFlow()
 
     private val _gonderiliyor = MutableStateFlow(false)
     val gonderiliyor: StateFlow<Boolean> = _gonderiliyor.asStateFlow()
@@ -180,9 +188,24 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun yerleskeHesapla() {
+        val o = oturum ?: return
+        _yerleskeBilgisi.value = depo.yerleskeBilgisi(o)
+        // Personel rolünde seçili yerleşke her zaman kendi yerleşkesidir.
+        val izinli = izinliYerleskeler()
+        if (izinli.isNotEmpty() && _yerleske.value !in izinli) _yerleske.value = izinli.first()
+    }
+
+    /** FM girilebilecek yerleşkeler: yönetici M2+M7, personel kendi yerleşkesi, tanımsızsa boş. */
+    fun izinliYerleskeler(): List<String> {
+        val o = oturum ?: return emptyList()
+        return YerleskeKurallari.izinliYerleskeler(o.rol, _yerleskeBilgisi.value.yerleske)
+    }
+
     private fun hazirla(o: Oturum) {
         _durum.value = UygulamaDurumu.Hazir(o)
         _personel.value = Yukleme(depo.onbellektenPersonelListesi())
+        yerleskeHesapla()
         _telafi.value = depo.onbellektenTelafi()
         _yerleske.value = yerel.sonYerleske
         personelYenile()
@@ -342,6 +365,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             _personel.value = _personel.value.copy(yukleniyor = true, hata = null)
             val v = depo.personelGetir()
             _personel.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
+            yerleskeHesapla()
         }
     }
 
@@ -431,6 +455,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun yerleskeSec(y: String) {
+        if (oturum != null && y !in izinliYerleskeler()) return
         _yerleske.value = y
         yerel.sonYerleske = y
     }
@@ -454,6 +479,14 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         if (_kayitIslemi.value == KayitIslemi.Isleniyor) return
         if (zorunluGuncelleme) {
             _kayitIslemi.value = KayitIslemi.Hata("Bu sürüm artık kullanılamıyor. Güncel uygulamayı indirin.")
+            return
+        }
+        val kayitYerleskesi = f.duzenlenen?.yerleske ?: f.personel.yerleske
+        if (!YerleskeKurallari.yerleskeYetkiliMi(o.rol, _yerleskeBilgisi.value.yerleske, kayitYerleskesi)) {
+            _kayitIslemi.value = KayitIslemi.Hata(
+                if (_yerleskeBilgisi.value.yerleske == null && !o.yonetici) YerleskeKurallari.TANIMSIZ_MESAJ
+                else YerleskeKurallari.YETKI_YOK
+            )
             return
         }
         val simdi = FmKurallari.simdi()
@@ -615,8 +648,15 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         "$baslik\n\nKullanıcı adı: ${g.kullanici}, geçici şifre: ${g.geciciSifre}\n\n" +
             "7 gün içinde giriş yapıp yeni şifre belirlemeli."
 
-    fun kullaniciEkle(sicil: String, ad: String, rol: String) = kullaniciIslemi {
-        geciciSifreMetni("Kullanıcı eklendi.", yonetim.ekle(sicil, ad, rol))
+    fun kullaniciEkle(sicil: String, ad: String, rol: String, yerleske: String? = null) = kullaniciIslemi {
+        geciciSifreMetni("Kullanıcı eklendi.", yonetim.ekle(sicil, ad, rol, yerleske))
+    }
+
+    /** Yerleşke ata: null = otomatik (personel listesinden). */
+    fun kullaniciYerleskeAta(satir: AyarKurallari.KullaniciSatiri, yerleske: String?) = kullaniciIslemi {
+        yonetim.yerleskeAta(satir, yerleske)
+        mesaj("Yerleşke güncellendi")
+        null
     }
 
     fun kullaniciSifreSifirla(satir: AyarKurallari.KullaniciSatiri) = kullaniciIslemi {

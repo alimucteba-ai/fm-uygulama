@@ -48,6 +48,7 @@ import tr.fmmesai.app.ui.tema.Kose
 import tr.fmmesai.app.ui.tema.Olcu
 import tr.fmmesai.app.ui.tema.hatRengi
 import tr.fmmesai.app.veri.Oturum
+import tr.fmmesai.app.veri.YerleskeKurallari
 
 /** Yerleşke kartı (V3 §6): 128 dp, 76 dp hat rozeti, hat çizgisi; seçili: 3 dp grafit kenar + alt 8 dp sarı şerit. */
 @Composable
@@ -123,6 +124,7 @@ fun AnaEkran(
     val kuyruk by vm.kuyruk.collectAsState()
     val gonderiliyor by vm.gonderiliyor.collectAsState()
     val guncelleme by vm.guncelleme.collectAsState()
+    val yerleskeBilgisi by vm.yerleskeBilgisi.collectAsState()
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
 
@@ -198,15 +200,36 @@ fun AnaEkran(
                     )
                 }
 
-                BolumBasligi("FM girişi için yerleşke seçin")
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    for (y in listOf("M2", "M7")) {
+                // Yerleşke yetkisi (TASARIM §9.2): yönetici M2+M7; personel yalnız kendi yerleşkesi; tanımsızsa FM kapalı.
+                val izinli = YerleskeKurallari.izinliYerleskeler(oturum.rol, yerleskeBilgisi.yerleske)
+                when {
+                    oturum.yonetici -> {
+                        BolumBasligi("FM girişi için yerleşke seçin")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                            for (y in izinli) {
+                                YerleskeKarti(
+                                    yerleske = y,
+                                    secili = y == sonYerleske,
+                                    onClick = { yerleskeSecildi(y) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                    izinli.isNotEmpty() -> {
+                        val y = izinli.first()
+                        BolumBasligi("FM girişi")
                         YerleskeKarti(
                             yerleske = y,
-                            secili = y == sonYerleske,
+                            secili = true,
                             onClick = { yerleskeSecildi(y) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
+                            altMetin = "yerleşkeniz · FM girmek için dokunun",
                         )
+                    }
+                    else -> {
+                        BolumBasligi("FM girişi")
+                        Bant(YerleskeKurallari.TANIMSIZ_MESAJ, tur = BantTuru.UYARI, ikon = R.drawable.ik_kilit)
                     }
                 }
 

@@ -63,6 +63,7 @@ fun KayitlarimEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Uni
     val durum by vm.kayitlarim.collectAsState()
     val kuyruk by vm.kuyruk.collectAsState()
     val gonderiliyor by vm.gonderiliyor.collectAsState()
+    val yetkisiz by vm.yetkisizKayitlar.collectAsState()
     var silinecek by remember { mutableStateOf<Kayit?>(null) }
 
     // İlk açılışta ve kuyruk boyutu değişince (gönderim bitince) listeyi tazele.
@@ -125,6 +126,7 @@ fun KayitlarimEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Uni
                         bekliyor = k.id in bekleyenIdler,
                         duzenle = { duzenle(k) },
                         sil = { silinecek = k },
+                        yetkiYok = k.id in yetkisiz,
                     )
                 }
             }
@@ -191,6 +193,7 @@ fun KayitKarti(
     duzenle: (() -> Unit)?,
     sil: (() -> Unit)?,
     adGoster: Boolean = true,
+    yetkiYok: Boolean = false,
 ) {
     val cs = MaterialTheme.colorScheme
     val ek = FmTema.ek
@@ -246,7 +249,9 @@ fun KayitKarti(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    if (bekliyor) {
+                    if (bekliyor && yetkiYok) {
+                        DurumCipi("Yetki yok · kuyrukta", CipTuru.HATA, ikon = R.drawable.ik_kilit)
+                    } else if (bekliyor) {
                         DurumCipi("Gönderilmeyi bekliyor", CipTuru.UYARI, ikon = R.drawable.ik_kum_saati)
                     } else {
                         DurumCipi("Gönderildi", CipTuru.BASARI, ikon = R.drawable.ik_onay)

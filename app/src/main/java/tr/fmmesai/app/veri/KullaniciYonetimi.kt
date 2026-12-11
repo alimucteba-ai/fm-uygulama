@@ -57,7 +57,7 @@ class KullaniciYonetimi(
     }
 
     /** Yeni kullanıcı: kullanıcı adı = sicil, geçici şifre GeciciSifre.uret(), 7 gün. */
-    suspend fun ekle(sicil: String, ad: String, rol: String): GeciciGiris = agla {
+    suspend fun ekle(sicil: String, ad: String, rol: String, yerleske: String? = null): GeciciGiris = agla {
         val o = yonetici()
         biberGerekli()
         val kullanici = FmKripto.kullaniciAdiNormal(FmKurallari.sicilNormal(sicil))
@@ -70,7 +70,8 @@ class KullaniciYonetimi(
             if (dosya.kullanicilar.any { it.h.equals(hash, ignoreCase = true) }) {
                 throw IslemHatasi("Bu sicil için kullanıcı zaten var.")
             }
-            FmKripto.geciciKayit(kullanici, geciciSifre, k, KullaniciMeta(kullanici, ad.trim(), rol), oy.biber, OffsetDateTime.now())
+            val meta = KullaniciMeta(kullanici, ad.trim(), rol, YerleskeKurallari.normal(yerleske))
+            FmKripto.geciciKayit(kullanici, geciciSifre, k, meta, oy.biber, OffsetDateTime.now())
         }
         GeciciGiris(kullanici, geciciSifre)
     }
@@ -112,6 +113,26 @@ class KullaniciYonetimi(
             val mevcut = dosya.kullanicilar.first { it.h.equals(satir.kayit.h, ignoreCase = true) }
             val meta = satirlar.first { it.kayit.h.equals(satir.kayit.h, ignoreCase = true) }.meta ?: meta0
             val (iv, ct) = FmKripto.metaSifrele(k, meta.copy(rol = yeniRol))
+            mevcut.copy(metaIv = iv, meta = ct, guncelleme = FmKripto.zamanMetni(OffsetDateTime.now()))
+        }
+    }
+
+    /** Yerleşke ata (TASARIM §9.2): yalnız meta yeniden yazılır. yerleske = null → otomatik (personel listesinden). */
+    suspend fun yerleskeAta(satir: KullaniciSatiri, yerleske: String?) = agla {
+        val o = yonetici()
+        val k = anahtar(o)
+        val meta0 = satir.meta ?: throw IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); PC'den değiştirin.")
+        val yeni = YerleskeKurallari.normal(yerleske)
+        if (yeni != null && yeni !in YerleskeKurallari.YERLESKELER) throw IslemHatasi("Geçersiz yerleşke: $yeni")
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: yerleske ${meta0.kullanici}", satir.kayit.h) { dosya ->
+            val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(satir.kayit.h, ignoreCase = true) }
+                ?: throw IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).")
+            val meta = try {
+                FmKripto.metaCoz(mevcut, k)
+            } catch (e: Exception) {
+                null
+            } ?: meta0
+            val (iv, ct) = FmKripto.metaSifrele(k, meta.copy(yerleske = yeni))
             mevcut.copy(metaIv = iv, meta = ct, guncelleme = FmKripto.zamanMetni(OffsetDateTime.now()))
         }
     }

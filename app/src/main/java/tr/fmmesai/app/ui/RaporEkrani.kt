@@ -136,6 +136,7 @@ fun AylikRapor(vm: AnaViewModel, duzenle: (Kayit) -> Unit, modifier: Modifier = 
     val ay by vm.raporAy.collectAsState()
     val durum by vm.rapor.collectAsState()
     val kuyruk by vm.kuyruk.collectAsState()
+    val yetkisiz by vm.yetkisizKayitlar.collectAsState()
     var yerleske by rememberSaveable { mutableStateOf("Tümü") }
     var acik by rememberSaveable { mutableStateOf("") }
     var silinecek by remember { mutableStateOf<Kayit?>(null) }
@@ -253,6 +254,7 @@ fun AylikRapor(vm: AnaViewModel, duzenle: (Kayit) -> Unit, modifier: Modifier = 
                             duzenle = { duzenle(k) },
                             sil = { silinecek = k },
                             adGoster = false,
+                            yetkiYok = k.id in yetkisiz,
                         )
                     }
                 }

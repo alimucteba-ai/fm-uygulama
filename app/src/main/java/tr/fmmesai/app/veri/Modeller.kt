@@ -69,6 +69,8 @@ data class Oturum(
     val h: String,
     /** v2: fm-ayar deposu (v1 oturumlarında yok → "<GH_SAHIP>/fm-ayar"). */
     val ayarRepo: String? = null,
+    /** v3: meta'da yöneticinin atadığı yerleşke (yoksa personel.json'dan hesaplanır, TASARIM §9.2). */
+    val metaYerleske: String? = null,
 ) {
     val yonetici: Boolean get() = rol == "yonetici"
 }

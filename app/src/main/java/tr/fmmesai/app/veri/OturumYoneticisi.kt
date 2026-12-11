@@ -77,6 +77,7 @@ class OturumYoneticisi(
         veriRepo = c.erisim.veriRepo,
         h = c.hash,
         ayarRepo = c.erisim.ayarRepo?.takeIf { it.isNotBlank() } ?: ayar.varsayilanRepo(sahip),
+        metaYerleske = YerleskeKurallari.normal(c.yerleske),
     )
 
     /** Kullanıcı adı + şifre ile giriş (TASARIM §3.3 adım 1-4). Hata durumunda GirisHatasi (Türkçe mesaj). */
@@ -234,8 +235,9 @@ class OturumYoneticisi(
                     oturumuUnut()
                     return BaslangicSonucu.GirisGerekli("Erişim anahtarları yenilendi. Lütfen yeniden giriş yapın.")
                 }
-                if (meta != null && (meta.rol != o.rol || meta.ad != o.ad)) {
-                    o = o.copy(rol = meta.rol, ad = meta.ad)
+                val metaYerleske = YerleskeKurallari.normal(meta?.yerleske)
+                if (meta != null && (meta.rol != o.rol || meta.ad != o.ad || metaYerleske != o.metaYerleske)) {
+                    o = o.copy(rol = meta.rol, ad = meta.ad, metaYerleske = metaYerleske)
                     oturumuSakla(o)
                 }
             }

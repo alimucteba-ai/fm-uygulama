@@ -33,7 +33,18 @@ class KayitDeposu(
     private val _kuyruk = MutableStateFlow(yerel.kuyrukOku())
     val kuyruk: StateFlow<List<KuyrukOgesi>> = _kuyruk.asStateFlow()
 
+    /** Kuyrukta "yetki yok" durumunda bekleyen kayıt id'leri (TASARIM §9.2; silinmez). */
+    private val _yetkisiz = MutableStateFlow<Set<String>>(emptySet())
+    val yetkisiz: StateFlow<Set<String>> = _yetkisiz.asStateFlow()
+
     private fun oturum(): Oturum = oturumSaglayici() ?: throw IllegalStateException("Oturum açık değil")
+
+    /** Kullanıcının yerleşkesi: meta + cihazdaki son personel listesi (TASARIM §9.2). */
+    fun yerleskeBilgisi(o: Oturum = oturum()): YerleskeKurallari.Bilgi =
+        YerleskeKurallari.kullaniciYerleskesi(o.metaYerleske, o.kullanici, onbellektenPersonelListesi())
+
+    private fun yetkili(o: Oturum, kayitYerleskesi: String): Boolean =
+        YerleskeKurallari.yerleskeYetkiliMi(o.rol, yerleskeBilgisi(o).yerleske, kayitYerleskesi)
 
     private fun hataMetni(e: Throwable): String = when (e) {
         is IOException -> "İnternet bağlantısı yok"
@@ -166,22 +177,29 @@ class KayitDeposu(
         _kuyruk.value = liste
     }
 
-    /** Kaydı kuyruğa alır ve hemen göndermeyi dener. */
+    /**
+     * Kaydı kuyruğa alır ve hemen göndermeyi dener. Kaydetme anında yerleşke yetkisi denetlenir:
+     * yetkisizse kayıt yapılmaz, kuyruğa da alınmaz (IslemHatasi).
+     */
     suspend fun kaydet(kayit: Kayit, islem: String): KaydetSonucu {
         val o = oturum()
+        if (!yetkili(o, kayit.yerleske)) throw IslemHatasi(YerleskeKurallari.YETKI_YOK)
         kuyrugaEkle(kayit, islem, o.kullanici)
         val rapor = kuyruguGonder()
         val hala = _kuyruk.value.any { it.kayit.id == kayit.id }
         return if (hala) KaydetSonucu(KaydetDurumu.SIRADA, rapor.hata) else KaydetSonucu(KaydetDurumu.GONDERILDI)
     }
 
-    /** Bekleyen tüm kayıtları göndermeyi dener. Ağ hatasında durur. */
+    /** Bekleyen tüm kayıtları göndermeyi dener. Ağ hatasında durur. Yerleşke yetkisi olmayanlar kuyrukta kalır. */
     suspend fun kuyruguGonder(): GonderimRaporu {
-        if (oturumSaglayici() == null) return GonderimRaporu(0, _kuyruk.value.size, null)
+        val o = oturumSaglayici() ?: return GonderimRaporu(0, _kuyruk.value.size, null)
         return kuyrukKilidi.withLock {
             var gonderilen = 0
             var sonHata: String? = null
-            for (oge in _kuyruk.value.toList()) {
+            val (gonderilecek, yetkisizler) = YerleskeKurallari.kuyrukAyir(_kuyruk.value.toList()) { yetkili(o, it) }
+            _yetkisiz.value = yetkisizler.map { it.kayit.id }.toSet()
+            if (yetkisizler.isNotEmpty()) sonHata = "${yetkisizler.size} kayıt: ${YerleskeKurallari.YETKI_YOK}"
+            for (oge in gonderilecek) {
                 try {
                     tekGonder(oge)
                     val kalan = _kuyruk.value.filterNot { it.kayit.id == oge.kayit.id }
