@@ -21,7 +21,8 @@ import javax.crypto.spec.SecretKeySpec
 /*
  * TASARIM §3.1-3.2 (v2) — Android ve Python (scriptler/fm-app/fm_ortak.py) birebir aynı:
  *  - Kalıcı şifre anahtarı: PBKDF2-HMAC-SHA256(şifre UTF-8, salt, iter, 32 bayt)
- *  - Geçici şifre anahtarı: aynı PBKDF2, parola = "fm-gecici:" + BIBER + ":" + kullanici_adi_normal
+ *  - Geçici şifre anahtarı: aynı PBKDF2, parola = "fm-gecici:" + BIBER + ":" + girilen_geçici_şifre.trim()
+ *    (geçici şifre GeciciSifre.uret() ile üretilir; doğrulama yalnızca AES-GCM çözümüyle yapılır)
  *  - Şifreleme: AES/GCM/NoPadding, 12 bayt IV, 128 bit etiket, AAD yok; ct = şifreli metin ‖ etiket
  *  - Base64: standart, dolgulu, satır sonu yok
  *  - Kullanıcı adı karması: hex(sha256("fm:" + ad.trim().lowercase(Locale.ROOT)))
@@ -181,10 +182,12 @@ object FmKripto {
     fun sifredenAnahtar(sifre: String, salt: ByteArray, iterasyon: Int): ByteArray =
         pbkdf2Sha256(sifre.toByteArray(StandardCharsets.UTF_8), salt, iterasyon, 32)
 
-    /** Geçici (sicil) şifre anahtarı: parola malzemesi "fm-gecici:" + biber + ":" + kullanıcı adı. */
-    fun geciciAnahtar(biber: String, kullaniciAdi: String, salt: ByteArray, iterasyon: Int): ByteArray {
+    /** Geçici şifre anahtarı: parola malzemesi "fm-gecici:" + biber + ":" + geçici şifre (trim). */
+    fun geciciAnahtar(biber: String, geciciSifre: String, salt: ByteArray, iterasyon: Int): ByteArray {
         if (biber.isBlank()) throw KriptoHatasi("Uygulama geçici şifre için yapılandırılmamış.", tur = KriptoHataTuru.BIBER_YOK)
-        val malzeme = "fm-gecici:" + biber + ":" + kullaniciAdiNormal(kullaniciAdi)
+        val sifre = geciciSifre.trim()
+        if (sifre.isEmpty()) throw KriptoHatasi("Kullanıcı adı veya şifre hatalı")
+        val malzeme = "fm-gecici:" + biber + ":" + sifre
         return pbkdf2Sha256(malzeme.toByteArray(StandardCharsets.UTF_8), salt, iterasyon, 32)
     }
 
@@ -229,39 +232,37 @@ object FmKripto {
     }
 
     /**
-     * Kullanıcı kaydını şifreyle çözer. Geçici kayıtta şifre kullanıcı adına (sicil) eşit olmalı ve süre dolmamış olmalı.
+     * Kullanıcı kaydını şifreyle çözer. Geçici kayıtta anahtar girilen şifre + biberden türetilir; ön kontrol yoktur,
+     * kayıt çözülebiliyorsa şifre doğrudur. Çözülen geçici kaydın süresi dolmuşsa SURESI_DOLDU.
      * Hata: KriptoHatasi (HATALI_SIFRE / SURESI_DOLDU / BIBER_YOK).
      */
     fun kullaniciCoz(
         kayit: KullaniciKaydi,
-        kullaniciAdi: String,
         sifre: String,
         biber: String,
         simdi: OffsetDateTime,
     ): KullaniciBilgisi {
-        val ad = kullaniciAdiNormal(kullaniciAdi)
-        val anahtar = if (kayit.gecici) {
-            if (kullaniciAdiNormal(sifre) != ad) throw KriptoHatasi("Kullanıcı adı veya şifre hatalı")
-            if (suresiDoldu(kayit, simdi)) {
-                throw KriptoHatasi(
-                    "Geçici şifrenin süresi doldu, yöneticinize şifre sıfırlatın.",
-                    tur = KriptoHataTuru.SURESI_DOLDU,
-                )
-            }
-            geciciAnahtar(biber, ad, b64Coz(kayit.salt), kayit.iter)
-        } else {
-            try {
+        val anahtar = try {
+            if (kayit.gecici) {
+                geciciAnahtar(biber, sifre, b64Coz(kayit.salt), kayit.iter)
+            } else {
                 sifredenAnahtar(sifre, b64Coz(kayit.salt), kayit.iter)
-            } catch (e: Exception) {
-                throw KriptoHatasi("Kullanıcı adı veya şifre hatalı", e)
             }
-        }
-        try {
-            val duz = aesGcmCoz(anahtar, b64Coz(kayit.iv), b64Coz(kayit.ct))
-            return json.decodeFromString(KullaniciBilgisi.serializer(), String(duz, StandardCharsets.UTF_8))
+        } catch (e: KriptoHatasi) {
+            throw e
         } catch (e: Exception) {
             throw KriptoHatasi("Kullanıcı adı veya şifre hatalı", e)
         }
+        val bilgi = try {
+            val duz = aesGcmCoz(anahtar, b64Coz(kayit.iv), b64Coz(kayit.ct))
+            json.decodeFromString(KullaniciBilgisi.serializer(), String(duz, StandardCharsets.UTF_8))
+        } catch (e: Exception) {
+            throw KriptoHatasi("Kullanıcı adı veya şifre hatalı", e)
+        }
+        if (suresiDoldu(kayit, simdi)) {
+            throw KriptoHatasi("Geçici şifrenin süresi doldu, yöneticinize şifre sıfırlatın.", tur = KriptoHataTuru.SURESI_DOLDU)
+        }
+        return bilgi
     }
 
     /** meta'yı K ile çözer; meta yoksa null; K uyuşmazsa KriptoHatasi(ANAHTAR). */
@@ -320,9 +321,10 @@ object FmKripto {
         )
     }
 
-    /** Geçici kayıt (ekleme / şifre sıfırlama): şifre = kullanıcı adı (sicil), süre 7 gün. */
+    /** Geçici kayıt (ekleme / şifre sıfırlama): geçici şifre GeciciSifre.uret() ile üretilir, süre 7 gün. */
     fun geciciKayit(
         kullanici: String,
+        geciciSifre: String,
         k: ByteArray,
         meta: KullaniciMeta,
         biber: String,
@@ -330,7 +332,7 @@ object FmKripto {
         iterasyon: Int = ITERASYON,
     ): KullaniciKaydi {
         val salt = rastgeleBayt(16)
-        val anahtar = geciciAnahtar(biber, kullanici, salt, iterasyon)
+        val anahtar = geciciAnahtar(biber, geciciSifre, salt, iterasyon)
         val (iv, ct) = sifrele(anahtar, ctIcerigi(kullanici, k))
         val (metaIv, metaCt) = metaSifrele(k, meta)
         return KullaniciKaydi(
@@ -362,7 +364,7 @@ object FmKripto {
             throw KriptoHatasi("Kullanıcı listesi okunamadı", e, KriptoHataTuru.LISTE)
         }
         val kayit = kaydiBul(dosya, kullaniciAdi) ?: throw KriptoHatasi("Kullanıcı adı veya şifre hatalı")
-        val bilgi = kullaniciCoz(kayit, kullaniciAdi, sifre, biber, simdi)
+        val bilgi = kullaniciCoz(kayit, sifre, biber, simdi)
         val k = try {
             b64Coz(bilgi.k)
         } catch (e: Exception) {

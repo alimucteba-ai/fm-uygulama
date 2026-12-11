@@ -20,6 +20,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import tr.fmmesai.app.kripto.ErisimBilgisi
 import tr.fmmesai.app.kripto.FmKripto
+import tr.fmmesai.app.kripto.GeciciSifre
 import tr.fmmesai.app.kripto.KriptoHataTuru
 import tr.fmmesai.app.kripto.KriptoHatasi
 import tr.fmmesai.app.kripto.KullaniciMeta
@@ -50,6 +51,7 @@ class KriptoV2Test {
     @Test
     fun gecici_anahtar_turetme_python_ile_ayni() {
         // Python: hashlib.pbkdf2_hmac('sha256', ('fm-gecici:' + biber + ':9459').encode(), bytes(range(16)), 1000, 32)
+        // Parola malzemesi girilen geçici şifredir (trim); şimdilik geçici şifre = sicil.
         val a = FmKripto.geciciAnahtar(biber, " 9459 ", ByteArray(16) { it.toByte() }, 1000)
         assertEquals("6d4a1e535e7bc8693fb360ea44fa53bda699de1c9774db93dc81f1af77708342", FmKripto.hex(a))
     }
@@ -67,7 +69,7 @@ class KriptoV2Test {
     @Test
     fun gecici_kayit_ile_giris_ve_yeni_sifre() {
         val meta = KullaniciMeta("9459", "İLKER ÖRNEK", "yonetici")
-        val gecici = FmKripto.geciciKayit("9459", k, meta, biber, simdi, iter)
+        val gecici = FmKripto.geciciKayit("9459", GeciciSifre.uret("9459"), k, meta, biber, simdi, iter)
         assertTrue(gecici.gecici)
         assertEquals("2026-12-18T12:00:00+03:00", gecici.sonGecerlilik)
         assertEquals(FmKripto.kullaniciHash("9459"), gecici.h)
@@ -81,7 +83,8 @@ class KriptoV2Test {
         assertArrayEquals(k, c.anahtar)
         assertEquals("ornek/fm-ayar", c.erisim.ayarRepo)
 
-        // Geçici kayıtta şifre sicilden farklıysa reddedilir.
+        // Geçici kayıtta yanlış şifre çözümde reddedilir (ön kontrol yok).
+        hataBekle(KriptoHataTuru.HATALI_SIFRE) { FmKripto.girisCoz(kj, erisimJson(), "9459", " ", biber, simdi) }
         hataBekle(KriptoHataTuru.HATALI_SIFRE) { FmKripto.girisCoz(kj, erisimJson(), "9459", "Baska123", biber, simdi) }
         // Yanlış biberle çözülemez.
         hataBekle(KriptoHataTuru.HATALI_SIFRE) { FmKripto.girisCoz(kj, erisimJson(), "9459", "9459", "YANLIS", simdi) }
@@ -113,8 +116,22 @@ class KriptoV2Test {
     }
 
     @Test
+    fun gecici_sifre_sicilden_farkli_olabilir() {
+        // Karar değişip geçici şifre rastgele kod olursa yalnızca GeciciSifre.uret() değişir; doğrulama aynı kalır.
+        assertEquals("9459", GeciciSifre.uret(" 9459 "))
+        val kod = "Ab3xK9pQ2z"
+        val g = FmKripto.geciciKayit("9459", kod, k, KullaniciMeta("9459", "İLKER ÖRNEK", "personel"), biber, simdi, iter)
+        val kj = kullanicilarJson(g)
+        val c = FmKripto.girisCoz(kj, erisimJson(), "9459", " $kod ", biber, simdi)
+        assertTrue(c.gecici)
+        assertEquals("personel", c.rol)
+        hataBekle(KriptoHataTuru.HATALI_SIFRE) { FmKripto.girisCoz(kj, erisimJson(), "9459", "9459", biber, simdi) }
+        hataBekle(KriptoHataTuru.HATALI_SIFRE) { FmKripto.girisCoz(kj, erisimJson(), "9459", kod.lowercase(), biber, simdi) }
+    }
+
+    @Test
     fun meta_rol_degisikligi_ve_anahtar_kontrolu() {
-        val gecici = FmKripto.geciciKayit("9460", k, KullaniciMeta("9460", "AYŞE DENEME", "personel"), biber, simdi, iter)
+        val gecici = FmKripto.geciciKayit("9460", "9460", k, KullaniciMeta("9460", "AYŞE DENEME", "personel"), biber, simdi, iter)
         assertEquals("personel", FmKripto.metaCoz(gecici, k)!!.rol)
         val (iv, ct) = FmKripto.metaSifrele(k, KullaniciMeta("9460", "AYŞE DENEME", "yonetici"))
         val yeni = gecici.copy(metaIv = iv, meta = ct)
@@ -172,8 +189,12 @@ class KriptoV2Test {
         val ej = icerik(kok["erisim"])
 
         (kok["gecici_anahtar"] as? JsonObject)?.let { g ->
+            val geciciSifre = (g["gecici_sifre"] as? JsonPrimitive)?.contentOrNull ?: metin(g, "kullanici")
+            (g["parola"] as? JsonPrimitive)?.contentOrNull?.let {
+                assertEquals("fm-gecici:$vBiber:${geciciSifre.trim()}", it)
+            }
             val a = FmKripto.geciciAnahtar(
-                vBiber, metin(g, "kullanici"), FmKripto.b64Coz(metin(g, "salt")),
+                vBiber, geciciSifre, FmKripto.b64Coz(metin(g, "salt")),
                 (g["iter"] as JsonPrimitive).intOrNull ?: FmKripto.ITERASYON,
             )
             assertEquals(metin(g, "anahtar_hex").lowercase(), FmKripto.hex(a))

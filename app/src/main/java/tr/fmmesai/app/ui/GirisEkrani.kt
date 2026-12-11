@@ -62,8 +62,8 @@ fun GirisEkrani(vm: AnaViewModel, mesaj: String?) {
                 style = MaterialTheme.typography.titleLarge,
             )
             Text(
-                "Kullanıcı adınız sicil numaranızdır. İlk girişte (veya şifreniz sıfırlandıysa) geçici şifre de sicil " +
-                    "numaranızdır; ardından kendi şifrenizi belirlersiniz. Girişten sonra şifre tekrar sorulmaz.",
+                "Kullanıcı adınız sicil numaranızdır. İlk girişte (veya şifreniz sıfırlandıysa) yöneticinizin verdiği " +
+                    "geçici şifreyi girin; ardından kendi şifrenizi belirlersiniz. Girişten sonra şifre tekrar sorulmaz.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (mesaj != null) {

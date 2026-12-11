@@ -80,7 +80,7 @@ class AyarKurallariTest {
 
     @Test
     fun kullanici_durumu_ve_satirlar() {
-        val g = FmKripto.geciciKayit("9459", k, KullaniciMeta("9459", "İLKER ÖRNEK", "yonetici"), biber, simdi, 1000)
+        val g = FmKripto.geciciKayit("9459", "9459", k, KullaniciMeta("9459", "İLKER ÖRNEK", "yonetici"), biber, simdi, 1000)
         assertEquals(KullaniciDurumu.ILK_GIRIS_BEKLENIYOR, AyarKurallari.kullaniciDurumu(g, simdi.plusDays(6)))
         assertEquals(KullaniciDurumu.SURESI_DOLDU, AyarKurallari.kullaniciDurumu(g, simdi.plusDays(8)))
         assertEquals(KullaniciDurumu.AKTIF, AyarKurallari.kullaniciDurumu(g.copy(gecici = false, sonGecerlilik = null), simdi))
@@ -94,9 +94,9 @@ class AyarKurallariTest {
 
     @Test
     fun yetki_korumalari() {
-        val y1 = FmKripto.geciciKayit("1001", k, KullaniciMeta("1001", "YÖNETİCİ BİR", "yonetici"), biber, simdi, 1000)
-        val y2 = FmKripto.geciciKayit("1002", k, KullaniciMeta("1002", "YÖNETİCİ İKİ", "yonetici"), biber, simdi, 1000)
-        val p1 = FmKripto.geciciKayit("1003", k, KullaniciMeta("1003", "PERSONEL ÜÇ", "personel"), biber, simdi, 1000)
+        val y1 = FmKripto.geciciKayit("1001", "1001", k, KullaniciMeta("1001", "YÖNETİCİ BİR", "yonetici"), biber, simdi, 1000)
+        val y2 = FmKripto.geciciKayit("1002", "1002", k, KullaniciMeta("1002", "YÖNETİCİ İKİ", "yonetici"), biber, simdi, 1000)
+        val p1 = FmKripto.geciciKayit("1003", "1003", k, KullaniciMeta("1003", "PERSONEL ÜÇ", "personel"), biber, simdi, 1000)
         val iki = AyarKurallari.kullaniciSatirlari(listOf(y1, y2, p1), k, simdi)
         // Kendini silemez, kendi rolünü düşüremez.
         assertNotNull(AyarKurallari.yetkiKorumasi(iki, y1.h, y1.h, null))

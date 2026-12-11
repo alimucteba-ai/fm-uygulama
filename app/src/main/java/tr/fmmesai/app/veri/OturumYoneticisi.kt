@@ -164,7 +164,7 @@ class OturumYoneticisi(
                     ?: throw IslemHatasi("Kullanıcı kaydınız bulunamadı.")
                 if (mevcut.gecici) throw IslemHatasi("Şifreniz sıfırlanmış. Oturumu kapatıp geçici şifreyle giriş yapın.")
                 val bilgi = try {
-                    FmKripto.kullaniciCoz(mevcut, o.kullanici, eskiSifre, biber, OffsetDateTime.now())
+                    FmKripto.kullaniciCoz(mevcut, eskiSifre, biber, OffsetDateTime.now())
                 } catch (e: KriptoHatasi) {
                     throw IslemHatasi("Mevcut şifre hatalı.")
                 }
@@ -225,7 +225,7 @@ class OturumYoneticisi(
                 if (kayit.gecici) {
                     oturumuUnut()
                     return BaslangicSonucu.GirisGerekli(
-                        "Şifreniz sıfırlandı. Kullanıcı adınız ve geçici şifrenizle (sicil no) giriş yapıp yeni şifre belirleyin."
+                        "Şifreniz sıfırlandı. Kullanıcı adınız ve yöneticinizin verdiği geçici şifreyle giriş yapıp yeni şifre belirleyin."
                     )
                 }
                 val meta = try {

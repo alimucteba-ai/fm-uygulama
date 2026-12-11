@@ -17,6 +17,7 @@ import tr.fmmesai.app.FmApp
 import tr.fmmesai.app.kripto.GirisCozumu
 import tr.fmmesai.app.veri.AyarKurallari
 import tr.fmmesai.app.veri.BaslangicSonucu
+import tr.fmmesai.app.veri.GeciciGiris
 import tr.fmmesai.app.veri.GirisSonucu
 import tr.fmmesai.app.veri.IslemHatasi
 import tr.fmmesai.app.veri.FmKurallari
@@ -609,17 +610,17 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun geciciSifreMetni(kullanici: String) =
-        "Kullanıcı adı ve geçici şifre: $kullanici. 7 gün içinde giriş yapıp yeni şifre belirlemeli."
+    /** Geçici şifre sonucunun gösterildiği TEK metin (ekleme ve sıfırlama). */
+    private fun geciciSifreMetni(baslik: String, g: GeciciGiris) =
+        "$baslik\n\nKullanıcı adı: ${g.kullanici}, geçici şifre: ${g.geciciSifre}\n\n" +
+            "7 gün içinde giriş yapıp yeni şifre belirlemeli."
 
     fun kullaniciEkle(sicil: String, ad: String, rol: String) = kullaniciIslemi {
-        val k = yonetim.ekle(sicil, ad, rol)
-        "Kullanıcı eklendi.\n" + geciciSifreMetni(k)
+        geciciSifreMetni("Kullanıcı eklendi.", yonetim.ekle(sicil, ad, rol))
     }
 
     fun kullaniciSifreSifirla(satir: AyarKurallari.KullaniciSatiri) = kullaniciIslemi {
-        val k = yonetim.sifreSifirla(satir)
-        "Şifre sıfırlandı.\n" + geciciSifreMetni(k)
+        geciciSifreMetni("Şifre sıfırlandı.", yonetim.sifreSifirla(satir))
     }
 
     fun kullaniciRolDegistir(satir: AyarKurallari.KullaniciSatiri, rol: String) = kullaniciIslemi {

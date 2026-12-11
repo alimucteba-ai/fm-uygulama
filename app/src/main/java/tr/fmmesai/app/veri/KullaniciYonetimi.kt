@@ -3,10 +3,14 @@ package tr.fmmesai.app.veri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tr.fmmesai.app.kripto.FmKripto
+import tr.fmmesai.app.kripto.GeciciSifre
 import tr.fmmesai.app.kripto.KullaniciMeta
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import java.io.IOException
 import java.time.OffsetDateTime
+
+/** Ekleme / sıfırlama sonucu: yöneticiye gösterilecek kullanıcı adı ve geçici şifre. */
+data class GeciciGiris(val kullanici: String, val geciciSifre: String)
 
 /**
  * Yönetici "Kullanıcılar" işlemleri (TASARIM §3.4). Tüm yazmalar fm-ayar'a tek commit'lik geçmişle (§3.5).
@@ -52,8 +56,8 @@ class KullaniciYonetimi(
         if (oy.biber.isBlank()) throw IslemHatasi("Bu uygulama sürümü geçici şifre oluşturamıyor (yapılandırma eksik).")
     }
 
-    /** Yeni kullanıcı: kullanıcı adı = sicil, geçici şifre = sicil, 7 gün. Dönüş: kullanıcı adı. */
-    suspend fun ekle(sicil: String, ad: String, rol: String): String = agla {
+    /** Yeni kullanıcı: kullanıcı adı = sicil, geçici şifre GeciciSifre.uret(), 7 gün. */
+    suspend fun ekle(sicil: String, ad: String, rol: String): GeciciGiris = agla {
         val o = yonetici()
         biberGerekli()
         val kullanici = FmKripto.kullaniciAdiNormal(FmKurallari.sicilNormal(sicil))
@@ -61,17 +65,18 @@ class KullaniciYonetimi(
         if (ad.isBlank()) throw IslemHatasi("Ad soyad gerekli.")
         val hash = FmKripto.kullaniciHash(kullanici)
         val k = anahtar(o)
+        val geciciSifre = GeciciSifre.uret(kullanici)
         ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: ekle $kullanici", hash) { dosya ->
             if (dosya.kullanicilar.any { it.h.equals(hash, ignoreCase = true) }) {
                 throw IslemHatasi("Bu sicil için kullanıcı zaten var.")
             }
-            FmKripto.geciciKayit(kullanici, k, KullaniciMeta(kullanici, ad.trim(), rol), oy.biber, OffsetDateTime.now())
+            FmKripto.geciciKayit(kullanici, geciciSifre, k, KullaniciMeta(kullanici, ad.trim(), rol), oy.biber, OffsetDateTime.now())
         }
-        kullanici
+        GeciciGiris(kullanici, geciciSifre)
     }
 
-    /** Şifre sıfırlama: kayıt geçici kayıtla değiştirilir (şifre = sicil, 7 gün). Dönüş: kullanıcı adı. */
-    suspend fun sifreSifirla(satir: KullaniciSatiri): String = agla {
+    /** Şifre sıfırlama: kayıt geçici kayıtla değiştirilir (geçici şifre GeciciSifre.uret(), 7 gün). */
+    suspend fun sifreSifirla(satir: KullaniciSatiri): GeciciGiris = agla {
         val o = yonetici()
         biberGerekli()
         if (satir.kayit.h.equals(o.h, ignoreCase = true)) {
@@ -79,17 +84,21 @@ class KullaniciYonetimi(
         }
         val k = anahtar(o)
         val meta0 = satir.meta ?: throw IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); PC'den sıfırlayın.")
+        val geciciSifre = GeciciSifre.uret(meta0.kullanici)
         ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: sifre-sifirla ${meta0.kullanici}", satir.kayit.h) { dosya ->
             val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(satir.kayit.h, ignoreCase = true) }
                 ?: throw IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).")
+            if (!FmKripto.kullaniciHash(meta0.kullanici).equals(mevcut.h, ignoreCase = true)) {
+                throw IslemHatasi("Kullanıcı bilgisi kayıtla uyuşmuyor; PC'den sıfırlayın.")
+            }
             val meta = try {
                 FmKripto.metaCoz(mevcut, k)
             } catch (e: Exception) {
                 null
             } ?: meta0
-            FmKripto.geciciKayit(meta.kullanici, k, meta, oy.biber, OffsetDateTime.now())
+            FmKripto.geciciKayit(meta0.kullanici, geciciSifre, k, meta.copy(kullanici = meta0.kullanici), oy.biber, OffsetDateTime.now())
         }
-        meta0.kullanici
+        GeciciGiris(meta0.kullanici, geciciSifre)
     }
 
     /** Rol değiştirme: yalnızca meta yeniden yazılır. */

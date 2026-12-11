@@ -12,7 +12,7 @@ Bu depo **herkese açıktır**; burada kişisel veri (isim, sicil, FM kaydı) bu
 
 ## Kullanıcılar ve şifreler (v2)
 
-- Kullanıcı adı = sicil no. İlk şifre ve sıfırlanan şifre = sicil no (7 gün geçerli); ilk girişte kişi kendi şifresini belirler (en az 8 karakter, harf + rakam, sicili içeremez).
+- Kullanıcı adı = sicil no. Ekleme ve sıfırlamada geçici şifre `GeciciSifre.uret()` ile üretilir (şimdilik sicil no), 7 gün geçerlidir ve yöneticiye tek bir pencerede gösterilir. Geçici kayıt, girilen şifre + biber ile çözülebiliyorsa geçerlidir (ön kontrol yok). İlk girişte kişi kendi şifresini belirler (en az 8 karakter, harf + rakam, sicili içeremez).
 - Yönetici uygulamadan kullanıcı ekler, şifre sıfırlar, rol değiştirir, siler (**Kullanıcılar** ekranı). Herkes **Ayarlar → Şifre değiştir** ile şifresini değiştirir.
 - Ad ve rol `kullanicilar.json` içindeki `meta` alanında (ana anahtar K ile şifreli) tutulur; uygulama her açılışta rolü oradan okur.
 - Uygulama `fm-ayar`'a Git Data API ile yazar: her yazma tek, ebeveynsiz bir commit oluşturur (geçmiş birikmez), diğer dosyalar korunur, yalnızca ilgili kullanıcı kaydı değişir.

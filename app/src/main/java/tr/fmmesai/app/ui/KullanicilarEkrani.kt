@@ -128,7 +128,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
         val (baslik, metin, dugme) = when (o) {
             is KullaniciOnayi.Sifirla -> Triple(
                 "Şifre sıfırlansın mı?",
-                "${o.satir.meta?.ad} (${o.satir.meta?.kullanici}) için geçici şifre (sicil no) oluşturulur; 7 gün geçerlidir. " +
+                "${o.satir.meta?.ad} (${o.satir.meta?.kullanici}) için geçici şifre oluşturulur; 7 gün geçerlidir. " +
                     "Kişinin cihazındaki oturum kapanır.",
                 "Sıfırla",
             )
@@ -304,7 +304,7 @@ private fun KullaniciEkleDiyalogu(vm: AnaViewModel, kapat: () -> Unit, ekle: (St
                     FilterChip(selected = rol == "yonetici", onClick = { rol = "yonetici" }, label = { Text("Yönetici") })
                 }
                 Text(
-                    "Geçici şifre sicil numarasıdır ve 7 gün geçerlidir. Kişi ilk girişte kendi şifresini belirler.",
+                    "Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir. Kişi ilk girişte kendi şifresini belirler.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
