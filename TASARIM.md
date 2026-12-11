@@ -213,3 +213,7 @@ Tek kaynak: `F:\SAP Kontrol\fm-tasarim-v3\TASARIM-V3.md` (+ `ONIZLEME.html`, iko
 
 ### 9.4 Yayın
 Testler geçer → main'e push → Actions `v1.0.<n>`. `surum.json` `en_az_versionCode` **0 kalır** (kullanıcı istemedikçe); `not` = "Yeni görünüm, yerleşke yetkisi, yıllık rapor".
+
+## 10. Web sürümü (PWA) — 2026-12-11
+Statik HTML + vanilla JS, `fm-uygulama/web/`, GitHub Pages: https://alimucteba-ai.github.io/fm-uygulama/ (Actions ile yayınlanır). Aynı `fm-ayar`/`fm-veri` depoları ve dosya biçimleri; WebCrypto ile §3.2 kriptosu (Android test vektörleriyle doğrulandı). Token ve K yalnız `sessionStorage`'da; çevrimdışı kuyruk yok.
+- **Kullanıcı kararı (2026-12-11): webde `BIBER` gömülmez.** Pages sitesi herkese açıktır; biber gömülürse sayfa kaynağından okunabilir ve §3'te kabul edilen risk (biber yalnız APK içinde) genişler. Sonuç: geçici (sicil) şifreyle ilk giriş ve yeni şifre belirleme yalnız Android uygulamasında yapılır; web yalnız kalıcı şifreyle girer. Derleme `vars.WEB_BIBER` ayarlı değilse biber boş bırakır; ayarlanmayacaktır.
