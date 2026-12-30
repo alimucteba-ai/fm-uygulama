@@ -69,6 +69,7 @@ import tr.fmmesai.app.veri.AyarKurallari.KullaniciDurumu
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import tr.fmmesai.app.veri.FmKurallari
 import tr.fmmesai.app.veri.Oturum
+import tr.fmmesai.app.veri.Personel
 import tr.fmmesai.app.veri.YerleskeKurallari
 
 private sealed interface KullaniciOnayi {
@@ -153,7 +154,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     }
 
     if (ekleAcik) {
-        KullaniciEkleEkrani(vm, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
+        KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
             ekleAcik = false
             vm.kullaniciEkle(sicil, ad, rol, yerleske)
         }
@@ -350,20 +351,19 @@ fun MenuOgesi(ikon: Int, metin: String, enabled: Boolean = true, tehlike: Boolea
 
 /** Kullanıcı ekle — tam ekran pencere (V3 §7-11): arama, sonuçlar, Sicil + Ad, Rol; altta Vazgeç / Ekle. */
 @Composable
-private fun KullaniciEkleEkrani(vm: AnaViewModel, kapat: () -> Unit, ekle: (String, String, String, String?) -> Unit) {
-    val personel by vm.personel.collectAsState()
+internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ekle: (String, String, String, String?) -> Unit) {
     var sorgu by remember { mutableStateOf("") }
     var sicil by remember { mutableStateOf("") }
     var ad by remember { mutableStateOf("") }
     var rol by remember { mutableStateOf("personel") }
     // "Otomatik" = meta'ya yazılmaz, personel listesinden hesaplanır; M2/M7 = atanmış.
     var yerleskeSecimi by remember { mutableStateOf("Otomatik") }
-    val listeden = remember(personel.veri, sicil) {
-        if (sicil.isBlank()) null else YerleskeKurallari.kullaniciYerleskesi(null, sicil, personel.veri).yerleske
+    val listeden = remember(personel, sicil) {
+        if (sicil.isBlank()) null else YerleskeKurallari.kullaniciYerleskesi(null, sicil, personel).yerleske
     }
-    val bulunan = remember(personel.veri, sorgu) {
+    val bulunan = remember(personel, sorgu) {
         if (sorgu.isBlank()) emptyList()
-        else personel.veri.filter { FmKurallari.personelEslesir(it, sorgu) }.take(20)
+        else personel.filter { FmKurallari.personelEslesir(it, sorgu) }.take(20)
     }
     val gecerli = sicil.isNotBlank() && ad.isNotBlank() &&
         FmKripto.kullaniciAdiGecerli(FmKurallari.sicilNormal(sicil))
@@ -510,7 +510,7 @@ private fun KaynakCipi(kaynak: YerleskeKurallari.Kaynak, rol: String?) {
  * Mevcut seçim ✓ ve 3 dp grafit kenarla gösterilir. "Otomatik" altında listedeki değer yazar.
  */
 @Composable
-private fun YerleskeAtaDiyalogu(
+internal fun YerleskeAtaDiyalogu(
     satir: KullaniciSatiri,
     listeden: String?,
     kapat: () -> Unit,

@@ -323,7 +323,7 @@ private fun Durak(etiket: String, saat: String, enabled: Boolean, onClick: () ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TarihSecici(ilk: LocalDate, kapat: () -> Unit, secildi: (LocalDate) -> Unit) {
+internal fun TarihSecici(ilk: LocalDate, kapat: () -> Unit, secildi: (LocalDate) -> Unit) {
     val st = rememberDatePickerState(initialSelectedDateMillis = ilk.toEpochDay() * GUN_MS)
     DatePickerDialog(
         onDismissRequest = kapat,
@@ -350,7 +350,7 @@ private fun TarihSecici(ilk: LocalDate, kapat: () -> Unit, secildi: (LocalDate) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SaatSecici(baslik: String, ilk: String?, kapat: () -> Unit, secildi: (String) -> Unit) {
+internal fun SaatSecici(baslik: String, ilk: String?, kapat: () -> Unit, secildi: (String) -> Unit) {
     val dk = ilk?.let { runCatching { FmKurallari.saatDk(it) }.getOrNull() } ?: (16 * 60 + 30)
     val st = rememberTimePickerState(initialHour = dk / 60, initialMinute = dk % 60, is24Hour = true)
     var klavye by remember { mutableStateOf(false) }
@@ -380,7 +380,7 @@ private fun SaatSecici(baslik: String, ilk: String?, kapat: () -> Unit, secildi:
 }
 
 @Composable
-private fun TelafiSecici(turler: TelafiTurleri, secili: String, kapat: () -> Unit, secildi: (String) -> Unit) {
+internal fun TelafiSecici(turler: TelafiTurleri, secili: String, kapat: () -> Unit, secildi: (String) -> Unit) {
     val sik = turler.sik.distinct()
     val diger = turler.siraliListe().filterNot { it in sik }
     FmDiyalog(
