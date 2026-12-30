@@ -7,11 +7,12 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Yıllık mesai raporu hesabı (TASARIM §9.3). Android'e bağımlı değildir; JVM birim testiyle sınanır.
- * - silindi=true hariç; süre sure_dk (ertesi gün dahil); kaydın yerleşkesi kayit.yerleske; yıl = tarih yılı.
+ * Yönetici yıllık mesai raporu hesabı (TASARIM §9.3, §11.5). Android'e bağımlı değildir; JVM birim testiyle sınanır.
+ * - silindi=true hariç; süre sure_dk (ertesi gün dahil); yıl = tarih yılı. Listedeki kişinin o yılki tüm kayıtları,
+ *   listede olmayanın yalnız seçili yerleşkedeki (kayit.yerleske) kayıtları sayılır.
  * - Kapsam: seçili yerleşkenin aktif personeli + o yıl FM kaydı olan diğer siciller ("listede yok").
  * - Hiç FM'i olmayan aktif personel 0 sa, 0 adet, son FM yok.
- * - Ortalama = listedeki kişilerin (0'lar dahil) toplam süre ortalaması.
+ * - Ortalama = yalnız düzenli gelen (§11.3) aktif listedeki kişilerin toplam süre ortalaması; diğerlerinde fark yoktur.
  * - Sıralama: Saat veya Adet (artan / azalan); eşitlikte ad (Türkçe sıralama).
  */
 object YillikRaporHesabi {
@@ -35,11 +36,11 @@ object YillikRaporHesabi {
         val sonFm: String?,
         /** Ocak..Aralık dakika toplamları (12 eleman). */
         val aylikDk: List<Int>,
-        /** toplam − ortalama (dakika, yuvarlanmış). */
-        val ortalamayaFarkDk: Int,
-    ) {
-        val farkTuru: FarkTuru get() = YillikRaporHesabi.farkTuru(ortalamayaFarkDk)
-    }
+        /** Aktif listede ve düzenli geliyor (§11.3): ortalamaya girer. */
+        val duzenli: Boolean,
+        /** toplam − düzenli ortalama (dakika, yuvarlanmış); düzenli olmayanda null. */
+        val ortalamayaFarkDk: Int?,
+    )
 
     fun farkTuru(farkDk: Int): FarkTuru = when {
         abs(farkDk) <= ORTALAMADA_ESIK_DK -> FarkTuru.ORTALAMADA
@@ -53,7 +54,9 @@ object YillikRaporHesabi {
         val personelSayisi: Int,
         val fmAdedi: Int,
         val toplamDk: Int,
-        val ortalamaDk: Double,
+        val duzenliSayisi: Int,
+        /** Düzenli gelen kişi yoksa null. */
+        val ortalamaDk: Double?,
         val satirlar: List<Satir>,
     )
 
@@ -76,6 +79,7 @@ object YillikRaporHesabi {
     /**
      * @param yerleske "M2" / "M7"; null = Tümü
      * @param artan true: ↑ (küçükten büyüğe)
+     * @param bugun düzenli kuralındaki dönem uzunluğu için (§11.3)
      */
     fun hesapla(
         kayitlar: List<Kayit>,
@@ -84,17 +88,19 @@ object YillikRaporHesabi {
         yerleske: String?,
         siralama: Siralama = Siralama.SAAT,
         artan: Boolean = true,
+        bugun: LocalDate = LocalDate.now(),
     ): Ozet {
         val y = yerleskeNormal(yerleske)
-        val secili = kayitlar.filter { k ->
-            !k.silindi && yili(k.tarih) == yil && (y == null || yerleskeNormal(k.yerleske) == y)
-        }
-        // Aynı id iki kez gelirse bir kez sayılır.
-        val tekil = LinkedHashMap<String, Kayit>().apply { secili.forEach { put(it.id, it) } }.values
-
+        val aySayisi = AmirRaporHesabi.donemAySayisi(AmirRaporHesabi.Donem(yil), bugun)
         val aktifler = personel
             .filter { it.aktif && (y == null || yerleskeNormal(it.yerleske) == y) }
             .associateBy { FmKurallari.sicilNormal(it.sicil) }
+        val secili = kayitlar.filter { k ->
+            !k.silindi && yili(k.tarih) == yil &&
+                (y == null || yerleskeNormal(k.yerleske) == y || FmKurallari.sicilNormal(k.sicil) in aktifler)
+        }
+        // Aynı id iki kez gelirse bir kez sayılır.
+        val tekil = LinkedHashMap<String, Kayit>().apply { secili.forEach { put(it.id, it) } }.values
         val kayitGruplari = tekil.groupBy { FmKurallari.sicilNormal(it.sicil) }
         val siciller = LinkedHashSet<String>().apply {
             addAll(aktifler.keys)
@@ -107,6 +113,7 @@ object YillikRaporHesabi {
             val sonKayit = liste.maxWithOrNull(compareBy<Kayit>({ it.tarih }, { it.baslangic }))
             val aylik = IntArray(12)
             for (k in liste) ayi(k.tarih)?.let { aylik[it - 1] += k.sureDk }
+            val aktifAy = liste.mapNotNull { ayi(it.tarih) }.distinct().size
             Satir(
                 sicil = sicil,
                 ad = p?.ad ?: sonKayit?.ad ?: sicil,
@@ -116,12 +123,16 @@ object YillikRaporHesabi {
                 adet = liste.size,
                 sonFm = sonKayit?.tarih,
                 aylikDk = aylik.toList(),
-                ortalamayaFarkDk = 0,
+                duzenli = p != null && AmirRaporHesabi.duzenliMi(liste.size, aktifAy, aySayisi),
+                ortalamayaFarkDk = null,
             )
         }
         val toplam = hamSatirlar.sumOf { it.toplamDk }
-        val ortalama = if (hamSatirlar.isEmpty()) 0.0 else toplam.toDouble() / hamSatirlar.size
-        val farkli = hamSatirlar.map { it.copy(ortalamayaFarkDk = (it.toplamDk - ortalama).roundToInt()) }
+        val duzenliler = hamSatirlar.filter { it.duzenli }
+        val ortalama = if (duzenliler.isEmpty()) null else duzenliler.sumOf { it.toplamDk }.toDouble() / duzenliler.size
+        val farkli = hamSatirlar.map { s ->
+            if (s.duzenli && ortalama != null) s.copy(ortalamayaFarkDk = (s.toplamDk - ortalama).roundToInt()) else s
+        }
 
         val anahtar: (Satir) -> Int = if (siralama == Siralama.SAAT) { s -> s.toplamDk } else { s -> s.adet }
         val adSirasi = Comparator<Satir> { a, b -> trSiralama.compare(a.ad, b.ad) }
@@ -134,14 +145,13 @@ object YillikRaporHesabi {
             personelSayisi = sirali.size,
             fmAdedi = sirali.sumOf { it.adet },
             toplamDk = toplam,
+            duzenliSayisi = duzenliler.size,
             ortalamaDk = ortalama,
             satirlar = sirali,
         )
     }
 
     /** "ortalamanın 12,5 sa altında" / "ortalamanın 3 sa üstünde" / "ortalamada". */
-    fun farkMetni(s: Satir): String = farkMetni(s.ortalamayaFarkDk)
-
     fun farkMetni(farkDk: Int): String = when (farkTuru(farkDk)) {
         FarkTuru.ORTALAMADA -> "ortalamada"
         FarkTuru.ALTINDA -> "ortalamanın ${saatKisa(-farkDk)} sa altında"
@@ -186,7 +196,7 @@ object YillikRaporHesabi {
 
     private fun ondalik(dk: Int): String = String.format(Locale.ROOT, "%.2f", dk / 60.0).replace('.', ',')
 
-    /** UTF-8 BOM, `;`, `\r\n`; satırlar ekrandaki sırayla. */
+    /** UTF-8 BOM, `;`, `\r\n`; satırlar ekrandaki sırayla. Düzenli olmayanda fark sütunu boştur (§11.5). */
     fun csvOlustur(ozet: Ozet): String {
         val sb = StringBuilder()
         sb.append('﻿')
@@ -201,7 +211,8 @@ object YillikRaporHesabi {
                 }
             } ?: ""
             val alanlar = listOf(
-                s.sicil, s.ad, s.yerleske, s.adet.toString(), ondalik(s.toplamDk), son, ondalik(s.ortalamayaFarkDk),
+                s.sicil, s.ad, s.yerleske, s.adet.toString(), ondalik(s.toplamDk), son,
+                s.ortalamayaFarkDk?.let { ondalik(it) } ?: "",
             )
             sb.append(alanlar.joinToString(";") { csvAlan(it) }).append("\r\n")
         }

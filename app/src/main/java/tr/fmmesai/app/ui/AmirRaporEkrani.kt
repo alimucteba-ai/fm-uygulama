@@ -189,15 +189,32 @@ private fun AmirOzeti(ozet: AmirRaporHesabi.Ozet) {
                 kucuk = true,
             )
         }
-        Text(
-            if (ozet.donem.ay != null) {
-                "Ortalamaya yalnız bu ay en az ${AmirRaporHesabi.DUZENLI_AYLIK_ADET} FM'ye gelenler girer."
-            } else {
-                "Ortalamaya yalnız düzenli gelenler girer: ayda ortalama en az ${AmirRaporHesabi.DUZENLI_AYLIK_ADET} FM, ayların en az yarısında."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        DuzenliKuralMetni(aylik = ozet.donem.ay != null)
+    }
+}
+
+/** Düzenli grup kuralını anlatan tek satır (§11.3); yönetici yıllık raporunda da kullanılır (§11.5). */
+@Composable
+internal fun DuzenliKuralMetni(aylik: Boolean) {
+    Text(
+        if (aylik) {
+            "Ortalamaya yalnız bu ay en az ${AmirRaporHesabi.DUZENLI_AYLIK_ADET} FM'ye gelenler girer."
+        } else {
+            "Ortalamaya yalnız düzenli gelenler girer: ayda ortalama en az ${AmirRaporHesabi.DUZENLI_AYLIK_ADET} FM, ayların en az yarısında."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Düzenli gelende ortalamaya fark (renk + ikon + metin), gelmeyende sabit etiket. */
+@Composable
+internal fun OrtalamaDurumu(farkDk: Int?) {
+    val metin = AmirRaporHesabi.durumMetni(farkDk)
+    if (farkDk != null) {
+        FarkGostergesi(YillikRaporHesabi.farkTuru(farkDk), metin)
+    } else {
+        Text(metin, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -242,12 +259,7 @@ private fun AmirSatirKarti(s: AmirRaporHesabi.Satir, hat: String, oran: Float, y
                 style = MaterialTheme.typography.bodySmall.merge(RakamStili),
                 color = cs.onSurfaceVariant,
             )
-            val fark = s.farkDk
-            if (fark != null) {
-                FarkGostergesi(YillikRaporHesabi.farkTuru(fark), AmirRaporHesabi.durumMetni(s))
-            } else {
-                Text(AmirRaporHesabi.durumMetni(s), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            }
+            OrtalamaDurumu(s.farkDk)
             if (acik && yil != null) {
                 AylikDagilim(s.aylikDk, yil, s.aylikAdet)
                 Text(

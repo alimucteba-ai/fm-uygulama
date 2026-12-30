@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -189,12 +191,23 @@ fun YillikRapor(vm: AnaViewModel, modifier: Modifier = Modifier) {
                     if (personel.veri.isEmpty()) {
                         Bant("Personel listesi yok; yalnız FM kaydı olan kişiler gösteriliyor.", tur = BantTuru.UYARI)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        OzetKutusu("${ozet.personelSayisi}", "personel", Modifier.weight(1f), kucuk = true)
-                        OzetKutusu("${ozet.fmAdedi}", "FM", Modifier.weight(1f), kucuk = true)
-                        OzetKutusu(FmKurallari.saatOndalik(ozet.toplamDk), "saat", Modifier.weight(1.25f), koyu = true, kucuk = true)
-                        OzetKutusu(FmKurallari.saatOndalik(ozet.ortalamaDk.roundToInt()), "ort.", Modifier.weight(1.1f), kucuk = true)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                    ) {
+                        OzetKutusu("${ozet.personelSayisi}", "personel", Modifier.weight(1f).fillMaxHeight(), kucuk = true)
+                        OzetKutusu("${ozet.fmAdedi}", "FM", Modifier.weight(1f).fillMaxHeight(), kucuk = true)
+                        OzetKutusu(FmKurallari.saatOndalik(ozet.toplamDk), "saat", Modifier.weight(1.25f).fillMaxHeight(), koyu = true, kucuk = true)
+                        OzetKutusu(
+                            ozet.ortalamaDk?.let { FmKurallari.saatOndalik(it.roundToInt()) } ?: "—",
+                            "düzenli ort. (${ozet.duzenliSayisi} kişi)",
+                            Modifier.weight(1.25f).fillMaxHeight(),
+                            kucuk = true,
+                        )
                     }
+                    DuzenliKuralMetni(aylik = false)
                 }
             }
             if (ozet.satirlar.isEmpty() && il == null && !durum.yukleniyor) {
@@ -278,14 +291,21 @@ private fun YillikSatirKarti(s: YillikRaporHesabi.Satir, oran: Float, yil: Int, 
                 )
             }
             SaatCubugu(oran)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Son FM: ${kisaTarih(s.sonFm)}",
-                    style = MaterialTheme.typography.bodySmall.merge(RakamStili),
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                FarkGostergesi(s.farkTuru, YillikRaporHesabi.farkMetni(s))
+            val sonFm = "Son FM: ${kisaTarih(s.sonFm)}"
+            if (s.ortalamayaFarkDk != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        sonFm,
+                        style = MaterialTheme.typography.bodySmall.merge(RakamStili),
+                        color = cs.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OrtalamaDurumu(s.ortalamayaFarkDk)
+                }
+            } else {
+                // Etiket uzun; tarihin altında kendi satırında.
+                Text(sonFm, style = MaterialTheme.typography.bodySmall.merge(RakamStili), color = cs.onSurfaceVariant)
+                OrtalamaDurumu(null)
             }
             if (acik) AylikDagilim(s.aylikDk, yil)
         }

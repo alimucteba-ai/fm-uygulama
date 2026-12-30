@@ -139,7 +139,7 @@ object AmirRaporHesabi {
     const val DUZENLI_DEGIL_METNI = "Düzenli gelmiyor, ortalamaya dahil değil"
 
     /** Ortalamaya göre durum: düzenli gelende fark, gelmeyende sabit etiket. */
-    fun durumMetni(s: Satir): String = s.farkDk?.let { YillikRaporHesabi.farkMetni(it) } ?: DUZENLI_DEGIL_METNI
+    fun durumMetni(farkDk: Int?): String = farkDk?.let { YillikRaporHesabi.farkMetni(it) } ?: DUZENLI_DEGIL_METNI
 
     private fun tarihOku(tarih: String): LocalDate? = try {
         LocalDate.parse(tarih)

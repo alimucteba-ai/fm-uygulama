@@ -76,25 +76,37 @@ class YillikRaporHesabiTest {
         assertEquals(5, o.personelSayisi)
         assertEquals(5, o.fmAdedi)
         assertEquals(450 + 60 + 60 + 30, o.toplamDk)
-        assertEquals(600.0 / 5, o.ortalamaDk, 0.0001)
+        // Düzenli gelen yok (§11.5): ortalama ve fark boş
+        assertNull(o.ortalamaDk)
+        assertEquals(0, o.duzenliSayisi)
+        assertTrue(o.satirlar.all { it.ortalamayaFarkDk == null })
     }
 
     @Test
     fun ortalamaya_fark_ve_metin() {
-        val o = YillikRaporHesabi.hesapla(kayitlar, personel, 2026, "M2")
-        val s = o.satirlar.associateBy { it.sicil }
-        assertEquals(450 - 120, s["9459"]!!.ortalamayaFarkDk)
-        assertEquals(FarkTuru.USTUNDE, s["9459"]!!.farkTuru)
-        assertEquals("ortalamanın 5,5 sa üstünde", YillikRaporHesabi.farkMetni(s["9459"]!!))
-        assertEquals(FarkTuru.ALTINDA, s["9461"]!!.farkTuru)
-        assertEquals("ortalamanın 2,0 sa altında", YillikRaporHesabi.farkMetni(s["9461"]!!))
-        assertEquals(-60, s["9460"]!!.ortalamayaFarkDk)
+        assertEquals(FarkTuru.USTUNDE, YillikRaporHesabi.farkTuru(330))
+        assertEquals("ortalamanın 5,5 sa üstünde", YillikRaporHesabi.farkMetni(330))
+        assertEquals(FarkTuru.ALTINDA, YillikRaporHesabi.farkTuru(-120))
+        assertEquals("ortalamanın 2,0 sa altında", YillikRaporHesabi.farkMetni(-120))
         // ±0,5 sa içinde "ortalamada"
-        val esit = YillikRaporHesabi.hesapla(
-            listOf(kayit("9459", "2026-02-02", "10:00", "11:00"), kayit("9460", "2026-02-02", "10:00", "11:20")),
-            personel.take(2), 2026, "M2",
+        assertEquals("ortalamada", YillikRaporHesabi.farkMetni(30))
+        assertEquals("ortalamada", YillikRaporHesabi.farkMetni(-30))
+        assertEquals(FarkTuru.USTUNDE, YillikRaporHesabi.farkTuru(31))
+        // Ocak ayında N = 1: iki kişi 2'şer FM ile düzenli, üçüncüsü 1 FM ile değil (§11.3, §11.5)
+        val o = YillikRaporHesabi.hesapla(
+            listOf(
+                kayit("9459", "2026-01-02", "10:00", "13:00"), kayit("9459", "2026-01-03", "10:00", "13:00"),
+                kayit("9460", "2026-01-02", "10:00", "11:00"), kayit("9460", "2026-01-03", "10:00", "11:00"),
+                kayit("9461", "2026-01-02", "10:00", "20:00"),
+            ),
+            personel, 2026, "M2", bugun = LocalDate.of(2026, 1, 20),
         )
-        assertTrue(esit.satirlar.all { it.farkTuru == FarkTuru.ORTALAMADA })
+        assertEquals(240.0, o.ortalamaDk!!, 0.0001)
+        assertEquals(2, o.duzenliSayisi)
+        assertEquals(
+            mapOf("9459" to 120, "9460" to -120, "9461" to null),
+            o.satirlar.associate { it.sicil to it.ortalamayaFarkDk },
+        )
     }
 
     @Test
@@ -138,8 +150,8 @@ class YillikRaporHesabiTest {
         assertTrue(csv.startsWith("﻿"))
         val satirlar = csv.removePrefix("﻿").split("\r\n").filter { it.isNotEmpty() }
         assertEquals("Sicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat", satirlar[0])
-        assertEquals("9459;İLKER ÖRNEK;M2;2;7,50;05.03.2026;5,50", satirlar[1])
-        assertTrue(satirlar.any { it.startsWith("9461;AYŞE TEST;M2;0;0,00;;-2,00") })
+        assertEquals("9459;İLKER ÖRNEK;M2;2;7,50;05.03.2026;", satirlar[1])
+        assertTrue(satirlar.any { it == "9461;AYŞE TEST;M2;0;0,00;;" })
         assertEquals(
             "FM-APP-YILLIK_2026_M2_2026-12-11.csv",
             YillikRaporHesabi.csvDosyaAdi(2026, "M2", LocalDate.of(2026, 12, 11)),

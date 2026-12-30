@@ -65,12 +65,12 @@ class AmirRaporHesabiTest {
             o.satirlar.associate { it.ad to it.toplamDk },
         )
         assertEquals(-18 * 60, o.kisi("A").farkDk)
-        assertEquals("ortalamanın 18,0 sa altında", AmirRaporHesabi.durumMetni(o.kisi("A")))
+        assertEquals("ortalamanın 18,0 sa altında", AmirRaporHesabi.durumMetni(o.kisi("A").farkDk))
         assertEquals(18 * 60, o.kisi("B").farkDk)
-        assertEquals("ortalamanın 18,0 sa üstünde", AmirRaporHesabi.durumMetni(o.kisi("B")))
+        assertEquals("ortalamanın 18,0 sa üstünde", AmirRaporHesabi.durumMetni(o.kisi("B").farkDk))
         for (ad in listOf("C", "D", "E", "F")) {
             assertNull(ad, o.kisi(ad).farkDk)
-            assertEquals("Düzenli gelmiyor, ortalamaya dahil değil", AmirRaporHesabi.durumMetni(o.kisi(ad)))
+            assertEquals("Düzenli gelmiyor, ortalamaya dahil değil", AmirRaporHesabi.durumMetni(o.kisi(ad).farkDk))
         }
         // Ay ay saat ve FM sayısı
         assertEquals(List(12) { 360 }, o.kisi("A").aylikDk)
@@ -104,7 +104,7 @@ class AmirRaporHesabiTest {
         assertEquals(1, o.aySayisi)
         assertTrue(o.kisi("A").duzenli)
         assertEquals("2026-11-20", o.kisi("A").sonFm)
-        assertEquals("ortalamada", AmirRaporHesabi.durumMetni(o.kisi("A")))
+        assertEquals("ortalamada", AmirRaporHesabi.durumMetni(o.kisi("A").farkDk))
         assertFalse(o.kisi("B").duzenli)
         assertEquals(1, o.kisi("B").adet)
         assertEquals(180, o.kisi("B").toplamDk)
@@ -179,6 +179,37 @@ class AmirRaporHesabiTest {
         assertEquals(0, o.duzenliSayisi)
         assertNull(o.ortalamaDk)
         assertTrue(o.satirlar.all { it.farkDk == null })
+    }
+
+    /** §11.5: M2 seçili yönetici ile M2 amiri aynı ortalamayı görür; "listede yok" kişi ortalamaya girmez. */
+    @Test
+    fun yonetici_yillik_ortalamasi_amirle_ayni() {
+        val k = ornekKayitlar() + aylar("77", 2025, 1..12, 4) + // listede yok, düzenli olurdu
+            fm("1", "2025-06-15", yerleske = "M7") // listedeki kişinin başka hattaki kaydı ikisinde de sayılır
+        val personel = ornekPersonel + kisi("8", "YEDİ", "M7")
+        val amir = AmirRaporHesabi.hesapla(k, personel, "M2", Donem(2025), bugun)
+        val yonetici = YillikRaporHesabi.hesapla(k, personel, 2025, "M2", bugun = bugun)
+        assertEquals(amir.ortalamaDk!!, yonetici.ortalamaDk!!, 0.0001)
+        assertEquals(2, yonetici.duzenliSayisi)
+        val listedekiler = yonetici.satirlar.filter { it.listedeVar }
+        assertEquals(amir.satirlar.map { it.sicil to it.farkDk }, listedekiler.map { it.sicil to it.ortalamayaFarkDk })
+        assertEquals(amir.satirlar.map { it.toplamDk }, listedekiler.map { it.toplamDk })
+        val yabanci = yonetici.satirlar.single { it.sicil == "77" }
+        assertEquals(48, yabanci.adet)
+        assertFalse(yabanci.duzenli)
+        assertNull(yabanci.ortalamayaFarkDk)
+        // Tümü: düzenli grup iki hattın aktif listesinden
+        val tumu = YillikRaporHesabi.hesapla(k + aylar("8", 2025, 1..12, 2), personel, 2025, null, bugun = bugun)
+        assertEquals(3, tumu.duzenliSayisi)
+    }
+
+    @Test
+    fun yonetici_yillik_csv_duzenli_olmayanda_fark_bos() {
+        val o = YillikRaporHesabi.hesapla(ornekKayitlar(), ornekPersonel, 2025, "M2", bugun = bugun)
+        val satirlar = YillikRaporHesabi.csvOlustur(o).split("\r\n")
+        assertTrue(satirlar.contains("1;A;M2;24;72,00;02.12.2025;-18,00"))
+        assertTrue(satirlar.contains("3;C;M2;12;36,00;01.12.2025;"))
+        assertTrue(satirlar.contains("6;F;M2;0;0,00;;"))
     }
 
     @Test
