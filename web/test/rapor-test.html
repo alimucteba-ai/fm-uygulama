@@ -18,7 +18,8 @@ const kayitlar = [
   kay("5", "999", "LİSTEDE YOK", "M2", "2026-03-01", "08:00", 180), kay("6", "100", "ÇAĞLAR", "M2", "2025-12-31", "08:00", 999), kay("7", "500", "M7 KİŞİ", "M7", "2026-04-04", "08:00", 90),
   kay("1", "100", "ÇAĞLAR", "M2", "2026-01-10", "18:00", 120), // aynı id: bir kez sayılır
 ];
-const o = RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", true);
+const BUGUN = "2027-06-01"; // 2026 geçmiş yıl → N = 12
+const o = RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", true, BUGUN);
 const s = (sicil) => o.satirlar.find((x) => x.sicil === sicil);
 ok("toplama (ertesi gün dahil): 100 → 360 dk, 2 adet", s("100").toplamDk === 360 && s("100").adet === 2);
 ok("silinmiş hariç: 200 → 60 dk", s("200").toplamDk === 60 && s("200").adet === 1);
@@ -28,22 +29,22 @@ ok("pasif personel (kaydı yok) listede değil", !s("400"));
 ok("başka yerleşke hariç (M2 seçili)", !s("500"));
 ok("listede olmayan sicil + 'listede yok'", s("999") && s("999").listedeVar === false && s("999").toplamDk === 180);
 ok("personel sayısı 4, FM adedi 4", o.personelSayisi === 4 && o.fmAdedi === 4, `(${o.personelSayisi}, ${o.fmAdedi})`);
-ok("ortalama = (360+60+0+180)/4 = 150 dk", o.ortalamaDk === 150);
-ok("ortalamaya fark: 100 → +210, 300 → −150", s("100").ortalamayaFarkDk === 210 && s("300").ortalamayaFarkDk === -150);
-ok("fark metni", RP.farkMetni(s("100")) === "ortalamanın 3,5 sa üstünde" && RP.farkMetni(s("300")) === "ortalamanın 2,5 sa altında", RP.farkMetni(s("100")));
+ok("§11.5 düzenli kişi yok → ortalama boş, 0 düzenli", o.ortalamaDk === null && o.duzenliSayisi === 0 && o.donemAySayisi === 12);
+ok("§11.5 düzenli olmayanda fark yok (null)", o.satirlar.every((x) => x.ortalamayaFarkDk === null && x.duzenli === false));
+ok("fark metni (düzenli satır) ve düzenli olmayanda metin yok", RP.amirFarkMetni({ duzenli: true, ortalamayaFarkDk: 210 }) === "ortalamanın 3,5 sa üstünde" && RP.amirFarkMetni({ duzenli: true, ortalamayaFarkDk: -150 }) === "ortalamanın 2,5 sa altında" && RP.amirFarkMetni(s("100")) === null);
 ok("ortalamada eşiği (±30 dk)", RP.farkTuru({ ortalamayaFarkDk: 30 }) === "ORTALAMADA" && RP.farkTuru({ ortalamayaFarkDk: -31 }) === "ALTINDA");
 ok("son FM ve aylık dağılım", s("100").sonFm === "2026-01-20" && s("100").aylikDk[0] === 360 && s("999").aylikDk[2] === 180);
 ok("sıralama Saat ↑ (varsayılan)", o.satirlar.map((x) => x.sicil).join() === "300,200,999,100", o.satirlar.map((x) => x.sicil).join());
-ok("sıralama Saat ↓", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", false).satirlar.map((x) => x.sicil).join() === "100,999,200,300");
-ok("sıralama Adet ↑ (eşitlikte ad, Türkçe)", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "ADET", true).satirlar.map((x) => x.ad).join() === "ZEKİ,ALİ,LİSTEDE YOK,ÇAĞLAR");
-const t = RP.yillikHesapla(kayitlar, personel, 2026, null, "SAAT", true);
+ok("sıralama Saat ↓", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "SAAT", false, BUGUN).satirlar.map((x) => x.sicil).join() === "100,999,200,300");
+ok("sıralama Adet ↑ (eşitlikte ad, Türkçe)", RP.yillikHesapla(kayitlar, personel, 2026, "M2", "ADET", true, BUGUN).satirlar.map((x) => x.ad).join() === "ZEKİ,ALİ,LİSTEDE YOK,ÇAĞLAR");
+const t = RP.yillikHesapla(kayitlar, personel, 2026, null, "SAAT", true, BUGUN);
 ok("Tümü: M7 kişisi dahil (5 kişi)", t.personelSayisi === 5 && t.satirlar.some((x) => x.sicil === "500"));
 ok("saatKisa 750 → 12,5; 480 → 8,0; saatTam 750 → 13", RP.saatKisa(750) === "12,5" && RP.saatKisa(480) === "8,0" && RP.saatTam(750) === "13");
 ok("sayiEki: 12 ayın 5'i, 1'i, 3'ü, 6'sı, 9'u, 10'u", ["1'i", "3'ü", "5'i", "6'sı", "9'u", "10'u", "12'si"].every((m) => RP.sayiEki(Number(m.split("'")[0])) === m));
 const csv = RP.yillikCsv(o);
 ok("yıllık CSV: BOM, başlık, ; ve \\r\\n", csv.startsWith("\uFEFFSicil;Ad_Soyad;Yerleske;FM_Adedi;Toplam_Saat;Son_FM;Ortalamaya_Fark_Saat\r\n") && csv.endsWith("\r\n"));
-ok("yıllık CSV satırı (ekran sırası, virgüllü ondalık, tarih GG.AA.YYYY)", csv.split("\r\n")[1] === "300;ZEKİ;M2;0;0,00;;-2,50", csv.split("\r\n")[1]);
-ok("yıllık CSV: 100 satırı", csv.includes("100;ÇAĞLAR;M2;2;6,00;20.01.2026;3,50"));
+ok("yıllık CSV satırı (ekran sırası, virgüllü ondalık, tarih GG.AA.YYYY, düzenli olmayanda fark BOŞ)", csv.split("\r\n")[1] === "300;ZEKİ;M2;0;0,00;;", csv.split("\r\n")[1]);
+ok("yıllık CSV: 100 satırı", csv.includes("100;ÇAĞLAR;M2;2;6,00;20.01.2026;\r\n"));
 const ay = [kay("z", "0100", "AD; SOYAD", "M2", "2026-01-10", "18:00", 90, { aciklama: "satır\nsonu \"tırnak\"", ertesi_gun: true, giren: "ali", giren_ad: "Ali Veli", giris_zamani: "2026-01-10T20:15:03+03:00" }), kay("s", "100", "SİLİNMİŞ", "M2", "2026-01-09", "10:00", 60, { silindi: true })];
 const ac = RP.aylikCsv(ay);
 ok("aylık CSV: başlık 15 sütun, silinmiş hariç", ac.split("\r\n")[0] === "\uFEFFKayit_ID;Yerleske;Sicil_No;Ad_Soyad;Tarih;FM_Baslangic;FM_Bitis;Ertesi_Gun;Sure_Saat;FM_Telafi_Turu;Aciklama;Giren_Kullanici;Giren_Ad;Giris_Zamani;Durum" && ac.split("\r\n").length === 3);
@@ -107,7 +108,20 @@ const m7 = RP.amirHesapla({ kayitlar: ornek, personel: pers, hat: "M7", yil: 202
 ok("M7 amiri yalnız M7 kişisini görür", m7.personelSayisi === 1 && m7.satirlar[0].sicil === "2001" && m7.satirlar[0].adet === 1);
 let hatHata = 0; for (const h0 of [null, undefined, "", "  "]) { try { RP.amirHesapla({ kayitlar: ornek, personel: pers, hat: h0, yil: 2025, bugun: "2026-06-15" }); } catch (e) { hatHata++; } }
 ok("hat zorunlu: boş/tanımsız hatta hesap yapılmaz", hatHata === 4);
-ok("yönetici hesabı değişmedi: ortalama tüm listedekilerle (0 FM dahil, 8 kişi, 318 sa) = 39,75 sa", (() => { const y = RP.yillikHesapla(ornek, pers, 2025, "M2", "SAAT", true); return y.personelSayisi === 8 && y.ortalamaDk === (318 * 60) / 8; })());
+// §11.5 yönetici yıllık raporu: düzenli ortalama, aynı §11.4 örneği (listede yok kişi ortalamaya girmez)
+const yoneticiEk = [];
+for (let a2 = 1; a2 <= 12; a2++) for (let i = 0; i < 4; i++) yoneticiEk.push(fm("7777", "LİSTEDE YOK ÇOK GELEN", "M2", gun(a2, i + 5))); // listede yok, 48 FM: düzenli olurdu
+const yon = RP.yillikHesapla([...ornek, ...yoneticiEk], pers, 2025, "M2", "SAAT", true, "2026-06-15");
+const yo = (sc) => yon.satirlar.find((x) => x.sicil === sc);
+ok("§11.5 yönetici: §11.4 sonuçları amirle aynı (ortalama 90 sa, 2 düzenli, A −18 sa, B +18 sa)", yon.ortalamaDk === 5400 && yon.duzenliSayisi === 2 && yo("1001").ortalamayaFarkDk === -1080 && yo("1002").ortalamayaFarkDk === 1080);
+ok("§11.5 'listede yok' kişi satırda görünür ama ortalamaya girmez, fark yok", yo("7777") && yo("7777").listedeVar === false && yo("7777").duzenli === false && yo("7777").ortalamayaFarkDk === null && yo("7777").adet === 48);
+ok("§11.5 yönetici: C, D, E, F düzenli değil ve fark yok", ["1003", "1004", "1005", "1006"].every((sc) => yo(sc).duzenli === false && yo(sc).ortalamayaFarkDk === null));
+const amirAyni = RP.amirHesapla({ kayitlar: ornek, personel: pers, hat: "M2", yil: 2025, bugun: "2026-06-15" });
+ok("§11.5 M2 seçiliyken yönetici ve M2 amiri aynı ortalamayı görür", amirAyni.ortalamaDk === yon.ortalamaDk && amirAyni.duzenliSayisi === yon.duzenliSayisi);
+const ycsv = RP.yillikCsv(yon).split("\r\n");
+ok("§11.5 yıllık CSV: sütunlar aynı; düzenlide fark saat (−18,00), düzenli olmayanda boş", ycsv[0].endsWith("Ortalamaya_Fark_Saat") && ycsv.some((l) => l.startsWith("1001;A KİŞİ;M2;24;72,00;") && l.endsWith(";-18,00")) && ycsv.some((l) => l.startsWith("1003;C KİŞİ;M2;12;36,00;") && l.endsWith(";")));
+ok("§11.5 'Tümü' seçiliyken düzenli grup tüm aktif listeden (M7 kişisi 1 FM → düzenli değil)", RP.yillikHesapla(ornek, pers, 2025, null, "SAAT", true, "2026-06-15").duzenliSayisi === 2);
+ok("§11.5 içinde bulunulan yıl: N = tamamlanmış ay (Haziran → 5), varsayılan bugün parametresiz de çalışır", yon.donemAySayisi === 12 && RP.yillikHesapla(ornek, pers, 2026, "M2", "SAAT", true, "2026-06-15").donemAySayisi === 5 && typeof RP.yillikHesapla(ornek, pers, 2025, "M2").donemAySayisi === "number");
 ok("eşik sabitleri adlı: ayda 2, ay oranı 0,5", RP.DUZENLI_AYLIK_ADET === 2 && RP.DUZENLI_AY_ORANI === 0.5);
 log.push(`\n<b>${hata === 0 ? "TÜM TESTLER GEÇTİ" : hata + " HATA"}</b>`);
 document.getElementById("s").innerHTML = log.join("\n");

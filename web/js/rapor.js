@@ -26,20 +26,26 @@ const yilOf = (t) => (/^\d{4}-\d{2}-\d{2}/.test(t) ? Number(t.slice(0, 4)) : nul
 const ayOf = (t) => (/^\d{4}-\d{2}-\d{2}/.test(t) ? Number(t.slice(5, 7)) : null);
 
 /**
- * silindi=true hariç; süre sure_dk; kaydın yerleşkesi kayit.yerleske; yıl = tarih yılı.
- * Kapsam: seçili yerleşkenin aktif personeli + o yıl FM kaydı olan diğer siciller ("listede yok").
- * Ortalama = listedeki kişilerin (0'lar dahil) toplam süre ortalaması. yerleske null = Tümü.
- * siralama: "SAAT" | "ADET"; artan true = küçükten büyüğe; eşitlikte ad (Türkçe), sonra sicil.
+ * Yönetici yıllık raporu (TASARIM §9.3 + §11.5). silindi=true hariç; süre sure_dk; yıl = tarih yılı; aynı id bir kez.
+ * Kapsam: seçili yerleşkenin aktif personeli (kişinin yıldaki TÜM kayıtları, 0 FM dahil) + o yıl seçili yerleşkede FM kaydı olan
+ * diğer siciller ("listede yok"). yerleske null = Tümü.
+ * Ortalama (§11.5): yalnız DÜZENLİ kişilerin toplam süre ortalaması; düzenli = aktif listedeki ve adet >= 2N ve aktifAy >= N/2.
+ * "Listede yok" kişi satır olarak görünür ama ortalamaya girmez. Düzenli yoksa ortalamaDk null. Düzenli olmayanda fark null.
+ * bugun: "YYYY-MM-DD" (N için). siralama: "SAAT" | "ADET"; artan true = küçükten büyüğe; eşitlikte ad (Türkçe), sonra sicil.
  */
-export function yillikHesapla(kayitlar, personel, yil, yerleske, siralama = "SAAT", artan = true) {
+export function yillikHesapla(kayitlar, personel, yil, yerleske, siralama = "SAAT", artan = true, bugun = yerelBugun()) {
   const y = yerleskeNormal(yerleske);
-  const tekil = new Map();
-  for (const k of kayitlar) {
-    if (!k.silindi && yilOf(k.tarih) === yil && (y === null || yerleskeNormal(k.yerleske) === y)) tekil.set(k.id, k);
-  }
+  const n = donemAySayisi(yil, bugun);
   const aktifler = new Map();
   for (const p of personel) {
     if (p.aktif !== false && (y === null || yerleskeNormal(p.yerleske) === y)) aktifler.set(sicilNormal(p.sicil), p);
+  }
+  const tekil = new Map();
+  for (const k of kayitlar) {
+    if (k.silindi || yilOf(k.tarih) !== yil) continue;
+    const sc = sicilNormal(k.sicil);
+    // Listedeki kişinin tüm kayıtları sayılır (amir raporuyla aynı sonuç); listede olmayanın yalnız seçili yerleşkedeki kayıtları.
+    if (aktifler.has(sc) || y === null || yerleskeNormal(k.yerleske) === y) tekil.set(k.id, k);
   }
   const gruplar = new Map();
   for (const k of tekil.values()) {
@@ -52,19 +58,29 @@ export function yillikHesapla(kayitlar, personel, yil, yerleske, siralama = "SAA
     const liste = gruplar.get(sicil) || [];
     const p = aktifler.get(sicil);
     const son = liste.reduce((m, k) => (!m || k.tarih + k.baslangic > m.tarih + m.baslangic ? k : m), null);
-    const aylik = new Array(12).fill(0);
-    for (const k of liste) { const a = ayOf(k.tarih); if (a) aylik[a - 1] += k.sure_dk; }
+    const aylik = new Array(12).fill(0), aylikAdet = new Array(12).fill(0);
+    for (const k of liste) { const a = ayOf(k.tarih); if (a) { aylik[a - 1] += k.sure_dk; aylikAdet[a - 1]++; } }
+    const aktifAy = aylikAdet.filter((x) => x > 0).length;
     return {
       sicil, ad: p?.ad ?? son?.ad ?? sicil, yerleske: yerleskeNormal(p?.yerleske) ?? yerleskeNormal(son?.yerleske) ?? "",
-      listedeVar: !!p, toplamDk: liste.reduce((t, k) => t + k.sure_dk, 0), adet: liste.length, sonFm: son?.tarih ?? null, aylikDk: aylik, ortalamayaFarkDk: 0,
+      listedeVar: !!p, toplamDk: liste.reduce((t, k) => t + k.sure_dk, 0), adet: liste.length, sonFm: son?.tarih ?? null, aylikDk: aylik, aylikAdet, aktifAy,
+      duzenli: !!p && duzenliMi(liste.length, aktifAy, n), ortalamayaFarkDk: null,
     };
   });
-  const toplam = ham.reduce((t, s) => t + s.toplamDk, 0);
-  const ortalama = ham.length ? toplam / ham.length : 0;
-  const satirlar = ham.map((s) => ({ ...s, ortalamayaFarkDk: Math.round(s.toplamDk - ortalama) }));
-  const anahtar = siralama === "SAAT" ? (s) => s.toplamDk : (s) => s.adet;
-  satirlar.sort((a, b) => (artan ? anahtar(a) - anahtar(b) : anahtar(b) - anahtar(a)) || trSiralama.compare(a.ad, b.ad) || a.sicil.localeCompare(b.sicil));
-  return { yil, yerleske: y, personelSayisi: satirlar.length, fmAdedi: satirlar.reduce((t, s) => t + s.adet, 0), toplamDk: toplam, ortalamaDk: ortalama, satirlar };
+  const duzenliler = ham.filter((s) => s.duzenli);
+  const ortalamaDk = duzenliler.length ? duzenliler.reduce((t, s) => t + s.toplamDk, 0) / duzenliler.length : null;
+  const satirlar = ham.map((s) => ({ ...s, ortalamayaFarkDk: s.duzenli ? Math.round(s.toplamDk - ortalamaDk) : null }));
+  amirSirala(satirlar, siralama, artan);
+  return {
+    yil, yerleske: y, donemAySayisi: n, personelSayisi: satirlar.length, fmAdedi: satirlar.reduce((t, s) => t + s.adet, 0),
+    toplamDk: satirlar.reduce((t, s) => t + s.toplamDk, 0), duzenliSayisi: duzenliler.length, ortalamaDk, satirlar,
+  };
+}
+
+/** Yerel takvim günü "YYYY-MM-DD". */
+function yerelBugun() {
+  const d = new Date(), p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 export function farkTuru(s) {
@@ -208,10 +224,10 @@ export function aylikCsv(kayitlar, silinenlerDahil = false) {
   return BOM + [AYLIK_CSV_BASLIKLAR.join(";"), ...satirlar].join("\r\n") + "\r\n";
 }
 
-/** Satırlar ekrandaki sırayla. */
+/** Satırlar ekrandaki sırayla. Düzenli olmayanda Ortalamaya_Fark_Saat boş (§11.5). */
 export function yillikCsv(ozet) {
   const satirlar = ozet.satirlar.map((s) => [
-    s.sicil, s.ad, s.yerleske, String(s.adet), ondalik(s.toplamDk), s.sonFm ? tarihTr(s.sonFm) : "", ondalik(s.ortalamayaFarkDk),
+    s.sicil, s.ad, s.yerleske, String(s.adet), ondalik(s.toplamDk), s.sonFm ? tarihTr(s.sonFm) : "", s.ortalamayaFarkDk === null ? "" : ondalik(s.ortalamayaFarkDk),
   ].map(csvAlan).join(";"));
   return BOM + [YILLIK_CSV_BASLIKLAR.join(";"), ...satirlar].join("\r\n") + "\r\n";
 }

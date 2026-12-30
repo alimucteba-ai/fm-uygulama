@@ -431,6 +431,13 @@ function ekranKayitlarim() {
   return h("div", null, ustCubuk("Kayıtlarım", geri), govde);
 }
 
+/** §11.3 kuralını anlatan tek satır (amir raporu ve yönetici yıllık raporu). */
+function duzenliKuralMetni(n, aylik) {
+  return aylik
+    ? "Düzenli: ayda en az 2 FM yapanlar. Ortalama yalnız düzenli kişilerin ortalamasıdır; diğerleri ortalamaya dahil değildir."
+    : `Düzenli: dönemde (${n} ay) ayda ortalama en az 2 FM yapan ve ayların en az yarısında FM'si olanlar. Ortalama yalnız düzenli kişilerin ortalamasıdır; "listede yok" kişiler ve diğerleri ortalamaya dahil değildir.`;
+}
+
 // ---------------------------------------------------------------- Raporlar (yalnız yönetici): Aylık | Yıllık
 const raporDurum = { tur: "aylik", ay: R.bugun().slice(0, 7), yil: Number(R.bugun().slice(0, 4)), yerleske: null, siralama: "SAAT", artan: true };
 const AY_KISA = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -549,7 +556,7 @@ function ekranRaporlar() {
       return;
     }
     if (bu !== surum) return;
-    const ozet = RP.yillikHesapla(kayitlar, personel, st.yil, st.yerleske, st.siralama, st.artan);
+    const ozet = RP.yillikHesapla(kayitlar, personel, st.yil, st.yerleske, st.siralama, st.artan, R.bugun());
     const siraBtn = (id, etiket) => {
       const secili = st.siralama === id;
       const yon = secili ? (st.artan ? "artan" : "azalan") : "";
@@ -562,13 +569,16 @@ function ekranRaporlar() {
     yuk.replaceWith(h("div", { class: "kolon" },
       h("div", { class: "satir" }, h("div", { class: "bolumlu", role: "group" }, siraBtn("SAAT", "Saat"), siraBtn("ADET", "Adet")), h("span", { class: "bosluk" }),
         buton("CSV", "ikincil", () => indir(RP.yillikCsvAdi(st.yil, st.yerleske, R.bugun()), RP.yillikCsv(ozet)), "tablo-csv")),
-      ozetKutulari([ozet.personelSayisi, "Personel"], [ozet.fmAdedi, "FM"], [R.saatOndalik(ozet.toplamDk), "Saat", true], [RP.saatKisa(Math.round(ozet.ortalamaDk)), "Ort. sa"]),
+      ozetKutulari([ozet.personelSayisi, "Personel"], [ozet.fmAdedi, "FM"], [R.saatOndalik(ozet.toplamDk), "Saat", true], [ozet.ortalamaDk === null ? "—" : RP.saatKisa(Math.round(ozet.ortalamaDk)), `Düzenli ort. sa (${ozet.duzenliSayisi} kişi)`]),
+      h("div", { class: "ikincil" }, duzenliKuralMetni(ozet.donemAySayisi, false)),
       ozet.satirlar.length ? ozet.satirlar.map((x) => yillikSatir(x, enYuksek)) : h("p", { class: "not" }, "Bu yıl için gösterilecek personel veya kayıt yok.")));
   }
 
   function yillikSatir(x, enYuksek) {
-    const tur = RP.farkTuru(x);
-    const fark = h("div", { class: "fark " + tur.toLowerCase() }, tur === "ALTINDA" ? ikon("asagi") : tur === "USTUNDE" ? ikon("asagi", "ters") : null, RP.farkMetni(x));
+    const tur = RP.amirFarkTuru(x);
+    const fark = x.duzenli
+      ? h("div", { class: "fark " + tur.toLowerCase() }, tur === "ALTINDA" ? ikon("asagi") : tur === "USTUNDE" ? ikon("asagi", "ters") : null, RP.amirFarkMetni(x))
+      : h("span", { class: "cip" }, ikon("bilgi"), RP.DUZENLI_DEGIL_ETIKETI);
     const cubuk = h("div", { class: "cubuk" }, h("div", { class: "cubuk-dolgu" }));
     cubuk.firstChild.style.width = Math.round((x.toplamDk / enYuksek) * 100) + "%";
     const maks = Math.max(1, ...x.aylikDk);
@@ -655,9 +665,7 @@ function ekranAmirRaporu() {
 
   const govdeCiz = (ozet, aylik) => {
     const n = ozet.donemAySayisi;
-    const kural = aylik
-      ? "Düzenli: ayda en az 2 FM yapanlar. Ortalama yalnız düzenli kişilerin ortalamasıdır; diğerleri ortalamaya dahil değildir."
-      : `Düzenli: dönemde (${n} ay) ayda ortalama en az 2 FM yapan ve ayların en az yarısında FM'si olanlar. Ortalama yalnız düzenli kişilerin ortalamasıdır; diğerleri ortalamaya dahil değildir.`;
+    const kural = duzenliKuralMetni(n, aylik);
     return h("div", { class: "kolon" },
       h("div", { class: "bolumlu", role: "group" }, siraBtn("SAAT", "Saat"), siraBtn("ADET", "Adet")),
       ozetKutulari([ozet.personelSayisi, "Personel"], [ozet.fmAdedi, "FM"], [R.saatOndalik(ozet.toplamDk), "Saat", true],
