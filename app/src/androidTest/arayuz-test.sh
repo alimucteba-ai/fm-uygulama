@@ -7,6 +7,7 @@ mkdir -p "$CIKTI"
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 adb root > /dev/null; adb wait-for-device # ekran görüntülerini çekebilmek için
+adb shell settings put global hide_error_dialogs 1 # emülatörün kendi "yanıt vermiyor" pencereleri dokunuşları kapatmasın
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0

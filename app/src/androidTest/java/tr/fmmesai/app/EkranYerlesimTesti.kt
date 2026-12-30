@@ -78,8 +78,9 @@ class EkranYerlesimTesti {
     private val cihaz = UiDevice.getInstance(enstruman)
     private val ornekPersonel = (1..30).map { Personel("9${100 + it}", "DENEME KİŞİ $it", if (it % 2 == 0) "M2" else "M7") }
 
+    /** Pencere listesini okumaya izin verir; her atama önbelleği de temizler (kapanan klavye listede kalmasın). */
     @Before
-    fun hazirla() {
+    fun pencereleriTazele() {
         val otomasyon = enstruman.uiAutomation
         otomasyon.serviceInfo = otomasyon.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
@@ -326,10 +327,13 @@ class EkranYerlesimTesti {
         }
     }
 
-    private fun klavyeKutusu(): Rect? = enstruman.uiAutomation.windows
-        .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-        ?.let { w -> Rect().also { w.getBoundsInScreen(it) } }
-        ?.takeIf { it.height() > 0 }
+    private fun klavyeKutusu(): Rect? {
+        pencereleriTazele()
+        return enstruman.uiAutomation.windows
+            .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            ?.let { w -> Rect().also { w.getBoundsInScreen(it) } }
+            ?.takeIf { it.height() > 0 }
+    }
 
     /** Sistem çubukları ve klavye dışında kalan ekran alanı. */
     private fun kullanilabilirAlan(): Rect {
@@ -409,6 +413,8 @@ class EkranYerlesimTesti {
     }
 
     private fun goruntu(ek: String) {
+        rule.waitForIdle()
+        Thread.sleep(300) // son kare ekrana çizilsin
         val etiket = InstrumentationRegistry.getArguments().getString("etiket") ?: "yerel"
         val dizin = File(enstruman.targetContext.getExternalFilesDir(null), "ekran/$etiket").apply { mkdirs() }
         cihaz.takeScreenshot(File(dizin, "${ad.methodName}_$ek.png"))
