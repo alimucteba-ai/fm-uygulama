@@ -40,10 +40,22 @@ object YerleskeKurallari {
         return k == normal(kayitYerleskesi)
     }
 
+    /**
+     * Kaydı ekleme / düzenleme / silme engeli varsa iletisi, yoksa null (TASARIM §9.2, §11.1).
+     * Yönetici serbesttir. Personel (vardiya amiri) yalnız kendi hattında ve yalnız kendi girdiği kayıtta işlem yapar.
+     */
+    fun kayitYetkiHatasi(rol: String, kullaniciYerleskesi: String?, kullanici: String, kayit: Kayit): String? = when {
+        rol == "yonetici" -> null
+        !yerleskeYetkiliMi(rol, kullaniciYerleskesi, kayit.yerleske) -> YETKI_YOK
+        kayit.giren != kullanici -> BASKASININ_KAYDI
+        else -> null
+    }
+
     /** Kuyruğu gönderilebilir ve yetkisiz olarak ayırır (yetkisizler kuyrukta kalır, silinmez). */
-    fun kuyrukAyir(ogeler: List<KuyrukOgesi>, yetkili: (String) -> Boolean): Pair<List<KuyrukOgesi>, List<KuyrukOgesi>> =
-        ogeler.partition { yetkili(it.kayit.yerleske) }
+    fun kuyrukAyir(ogeler: List<KuyrukOgesi>, yetkili: (KuyrukOgesi) -> Boolean): Pair<List<KuyrukOgesi>, List<KuyrukOgesi>> =
+        ogeler.partition(yetkili)
 
     const val YETKI_YOK = "Bu yerleşkeye FM girme yetkiniz yok"
+    const val BASKASININ_KAYDI = "Başka bir kullanıcının girdiği kaydı değiştiremezsiniz"
     const val TANIMSIZ_MESAJ = "Yerleşkeniz tanımlı değil. FM girmek için yöneticinize başvurun."
 }

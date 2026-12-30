@@ -272,8 +272,9 @@ fun AnaEkran(
                 MenuIzgarasi(
                     buildList {
                         add(Triple(R.drawable.ik_liste, "Kayıtlarım", kayitlarimaGit))
+                        // Personel (vardiya amiri) salt okunur, yalnız kendi hattının raporunu görür (TASARIM §11).
+                        add(Triple(R.drawable.ik_rapor, "Raporlar", raporaGit))
                         if (oturum.yonetici) {
-                            add(Triple(R.drawable.ik_rapor, "Raporlar", raporaGit))
                             add(Triple(R.drawable.ik_kullanicilar, "Kullanıcılar", kullanicilaraGit))
                         }
                         add(Triple(R.drawable.ik_ayarlar, "Ayarlar / Hakkında", ayarlaraGit))

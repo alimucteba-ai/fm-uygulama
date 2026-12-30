@@ -72,7 +72,7 @@ private val AY_TAM = listOf(
     "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık",
 )
 
-private fun kisaTarih(iso: String?): String = iso?.let {
+internal fun kisaTarih(iso: String?): String = iso?.let {
     try {
         val d = LocalDate.parse(it)
         "%02d.%02d.%04d".format(java.util.Locale.ROOT, d.dayOfMonth, d.monthValue, d.year)
@@ -285,7 +285,7 @@ private fun YillikSatirKarti(s: YillikRaporHesabi.Satir, oran: Float, yil: Int, 
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                FarkGostergesi(s)
+                FarkGostergesi(s.farkTuru, YillikRaporHesabi.farkMetni(s))
             }
             if (acik) AylikDagilim(s.aylikDk, yil)
         }
@@ -294,8 +294,8 @@ private fun YillikSatirKarti(s: YillikRaporHesabi.Satir, oran: Float, yil: Int, 
 
 /** Fark: renk + ikon + metin (yalnız renk kullanılmaz) — V3 §11.2. */
 @Composable
-private fun FarkGostergesi(s: YillikRaporHesabi.Satir) {
-    val (renk, aci) = when (s.farkTuru) {
+internal fun FarkGostergesi(tur: FarkTuru, metin: String) {
+    val (renk, aci) = when (tur) {
         FarkTuru.ALTINDA -> FmTema.ek.basari to 0f
         FarkTuru.USTUNDE -> Bakir to 180f
         FarkTuru.ORTALAMADA -> MaterialTheme.colorScheme.onSurfaceVariant to null
@@ -313,7 +313,7 @@ private fun FarkGostergesi(s: YillikRaporHesabi.Satir) {
             Spacer(Modifier.width(4.dp))
         }
         Text(
-            YillikRaporHesabi.farkMetni(s),
+            metin,
             style = MaterialTheme.typography.labelMedium,
             color = renk,
             maxLines = 2,
@@ -326,15 +326,17 @@ private fun FarkGostergesi(s: YillikRaporHesabi.Satir) {
  * 12 aylık dağılım (V3 §11.2): sütun ~24 dp, en yüksek 72 dp, grafit; en yüksek ayın ucu sarı.
  * Üstte tam saate yuvarlanmış değer (13 sp kalın; 0 ise soluk "–"), altta 3 harfli ay (13 sp).
  * İçinde bulunulan ay sarı alt çizgiyle gösterilir. Ondalıklı değerler TalkBack açıklamasında.
+ * aylikAdet verilirse ay adının altında o ayın FM sayısı da yazılır (vardiya amiri raporu, TASARIM §11.2).
  */
 @Composable
-private fun AylikDagilim(aylikDk: List<Int>, yil: Int) {
+internal fun AylikDagilim(aylikDk: List<Int>, yil: Int, aylikAdet: List<Int>? = null) {
     val cs = MaterialTheme.colorScheme
     val vurgu = FmTema.ek.vurgu
     val enYuksek = aylikDk.maxOrNull()?.takeIf { it > 0 } ?: 0
     val buAy = LocalDate.now().let { if (it.year == yil) it.monthValue - 1 else -1 }
     val aciklama = "Aylık dağılım: " + AY_TAM.indices.joinToString(", ") {
-        "${AY_TAM[it]} ${YillikRaporHesabi.saatKisa(aylikDk.getOrElse(it) { 0 })} saat"
+        "${AY_TAM[it]} ${YillikRaporHesabi.saatKisa(aylikDk.getOrElse(it) { 0 })} saat" +
+            (aylikAdet?.let { a -> " ${a.getOrElse(it) { 0 }} FM" } ?: "")
     }
     Row(
         Modifier
@@ -379,6 +381,16 @@ private fun AylikDagilim(aylikDk: List<Int>, yil: Int) {
                     softWrap = false,
                     modifier = Modifier.padding(top = 2.dp),
                 )
+                aylikAdet?.let { a ->
+                    val adet = a.getOrElse(i) { 0 }
+                    Text(
+                        if (adet > 0) "$adet×" else "–",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        color = if (adet > 0) cs.onSurface else cs.onSurfaceVariant.copy(alpha = 0.5f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 Box(
                     Modifier
                         .fillMaxWidth(0.8f)

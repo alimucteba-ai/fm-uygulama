@@ -3,6 +3,8 @@ package tr.fmmesai.app.veri
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,8 +49,14 @@ class KayitDeposu(
     fun yerleskeBilgisi(o: Oturum = oturum()): YerleskeKurallari.Bilgi =
         YerleskeKurallari.kullaniciYerleskesi(o.metaYerleske, o.kullanici, onbellektenPersonelListesi())
 
-    private fun yetkili(o: Oturum, kayitYerleskesi: String): Boolean =
-        YerleskeKurallari.yerleskeYetkiliMi(o.rol, yerleskeBilgisi(o).yerleske, kayitYerleskesi)
+    /** Kaydı yazma engeli (hat ve kayıt sahipliği, TASARIM §9.2 ve §11.1); yoksa null. */
+    private fun yetkiHatasi(o: Oturum, kayit: Kayit): String? =
+        YerleskeKurallari.kayitYetkiHatasi(o.rol, yerleskeBilgisi(o).yerleske, o.kullanici, kayit)
+
+    /** Ham kayıt listesi (iki hat, tüm girenler) yalnız yöneticiye verilir; amir yalnız [amirRaporu] özetini alır. */
+    private fun yoneticiGerekli() {
+        if (!oturum().yonetici) throw IslemHatasi("Bu rapor yalnız yöneticiye açıktır")
+    }
 
     private fun hataMetni(e: Throwable): String = when (e) {
         is IOException -> "İnternet bağlantısı yok"
@@ -133,6 +141,11 @@ class KayitDeposu(
 
     /** Ay klasöründeki tüm kullanıcı dosyaları (yönetici raporu ve çakışma kontrolü). */
     suspend fun ayTumKayitlari(ay: String): Veri<List<Kayit>> {
+        yoneticiGerekli()
+        return ayKayitlariOku(ay)
+    }
+
+    private suspend fun ayKayitlariOku(ay: String): Veri<List<Kayit>> {
         val o = oturum()
         val bekleyen = kuyruktakiler { FmKurallari.ay(it.tarih) == ay }
         return try {
@@ -161,6 +174,11 @@ class KayitDeposu(
      * yerel önbellekte olmayan blob'lar indirilir. ilerleme(islenenAy, 12). Ağ yoksa cihazdaki son ay dosyaları.
      */
     suspend fun yilKayitlari(yil: Int, ilerleme: (Int, Int) -> Unit): Veri<List<Kayit>> {
+        yoneticiGerekli()
+        return yilKayitlariOku(yil, ilerleme)
+    }
+
+    private suspend fun yilKayitlariOku(yil: Int, ilerleme: (Int, Int) -> Unit): Veri<List<Kayit>> {
         val o = oturum()
         val bekleyen = kuyruktakiler { it.tarih.startsWith("$yil-") }
         return try {
@@ -184,6 +202,28 @@ class KayitDeposu(
             ilerleme(12, 12)
             Veri(FmKurallari.bindir(tum, bekleyen), cevrimdisi = true, hata = hataMetni(e))
         }
+    }
+
+    /**
+     * Vardiya amiri raporu (TASARIM §11): yalnız kişi başına toplamlar. Hat çağırandan alınmaz, oturumdan belirlenir.
+     * deger = null: kullanıcının hattı tanımsız.
+     */
+    suspend fun amirRaporu(donem: AmirRaporHesabi.Donem, ilerleme: (Int, Int) -> Unit): Veri<AmirRaporHesabi.Ozet?> {
+        val o = oturum()
+        val personel = personelGetir()
+        // personelGetir iptali yutar (önbelleğe düşer); bu arada çıkış yapıldıysa devam edilmez.
+        currentCoroutineContext().ensureActive()
+        val hat = yerleskeBilgisi(o).yerleske ?: return Veri(null, personel.cevrimdisi, personel.hata)
+        val kayitlar = if (donem.ay != null) {
+            ayKayitlariOku(String.format(java.util.Locale.ROOT, "%04d-%02d", donem.yil, donem.ay))
+        } else {
+            yilKayitlariOku(donem.yil, ilerleme)
+        }
+        return Veri(
+            AmirRaporHesabi.hesapla(kayitlar.deger, personel.deger, hat, donem, java.time.LocalDate.now()),
+            cevrimdisi = kayitlar.cevrimdisi || personel.cevrimdisi,
+            hata = kayitlar.hata ?: personel.hata,
+        )
     }
 
     /** Çakışma kontrolü için karşılaştırma kümesi: yönetici tüm dosyalar, personel kendi dosyası. */
@@ -212,12 +252,12 @@ class KayitDeposu(
     }
 
     /**
-     * Kaydı kuyruğa alır ve hemen göndermeyi dener. Kaydetme anında yerleşke yetkisi denetlenir:
+     * Kaydı kuyruğa alır ve hemen göndermeyi dener. Kaydetme anında yerleşke ve kayıt sahipliği yetkisi denetlenir:
      * yetkisizse kayıt yapılmaz, kuyruğa da alınmaz (IslemHatasi).
      */
     suspend fun kaydet(kayit: Kayit, islem: String): KaydetSonucu {
         val o = oturum()
-        if (!yetkili(o, kayit.yerleske)) throw IslemHatasi(YerleskeKurallari.YETKI_YOK)
+        yetkiHatasi(o, kayit)?.let { throw IslemHatasi(it) }
         kuyrugaEkle(kayit, islem, o.kullanici)
         val rapor = kuyruguGonder()
         val hala = _kuyruk.value.any { it.kayit.id == kayit.id }
@@ -230,9 +270,9 @@ class KayitDeposu(
         return kuyrukKilidi.withLock {
             var gonderilen = 0
             var sonHata: String? = null
-            val (gonderilecek, yetkisizler) = YerleskeKurallari.kuyrukAyir(_kuyruk.value.toList()) { yetkili(o, it) }
+            val (gonderilecek, yetkisizler) = YerleskeKurallari.kuyrukAyir(_kuyruk.value.toList()) { yetkiHatasi(o, it.kayit) == null }
             _yetkisiz.value = yetkisizler.map { it.kayit.id }.toSet()
-            if (yetkisizler.isNotEmpty()) sonHata = "${yetkisizler.size} kayıt: ${YerleskeKurallari.YETKI_YOK}"
+            yetkisizler.firstOrNull()?.let { sonHata = "${yetkisizler.size} kayıt: ${yetkiHatasi(o, it.kayit)}" }
             for (oge in gonderilecek) {
                 try {
                     tekGonder(oge)

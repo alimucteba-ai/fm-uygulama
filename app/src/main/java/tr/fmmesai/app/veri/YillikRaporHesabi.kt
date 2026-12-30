@@ -38,12 +38,13 @@ object YillikRaporHesabi {
         /** toplam − ortalama (dakika, yuvarlanmış). */
         val ortalamayaFarkDk: Int,
     ) {
-        val farkTuru: FarkTuru
-            get() = when {
-                abs(ortalamayaFarkDk) <= ORTALAMADA_ESIK_DK -> FarkTuru.ORTALAMADA
-                ortalamayaFarkDk < 0 -> FarkTuru.ALTINDA
-                else -> FarkTuru.USTUNDE
-            }
+        val farkTuru: FarkTuru get() = YillikRaporHesabi.farkTuru(ortalamayaFarkDk)
+    }
+
+    fun farkTuru(farkDk: Int): FarkTuru = when {
+        abs(farkDk) <= ORTALAMADA_ESIK_DK -> FarkTuru.ORTALAMADA
+        farkDk < 0 -> FarkTuru.ALTINDA
+        else -> FarkTuru.USTUNDE
     }
 
     data class Ozet(
@@ -56,7 +57,7 @@ object YillikRaporHesabi {
         val satirlar: List<Satir>,
     )
 
-    private val trSiralama: Collator = Collator.getInstance(Locale.forLanguageTag("tr-TR")).apply { strength = Collator.SECONDARY }
+    internal val trSiralama: Collator = Collator.getInstance(Locale.forLanguageTag("tr-TR")).apply { strength = Collator.SECONDARY }
 
     private fun yerleskeNormal(y: String?): String? = y?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
 
@@ -139,10 +140,12 @@ object YillikRaporHesabi {
     }
 
     /** "ortalamanın 12,5 sa altında" / "ortalamanın 3 sa üstünde" / "ortalamada". */
-    fun farkMetni(s: Satir): String = when (s.farkTuru) {
+    fun farkMetni(s: Satir): String = farkMetni(s.ortalamayaFarkDk)
+
+    fun farkMetni(farkDk: Int): String = when (farkTuru(farkDk)) {
         FarkTuru.ORTALAMADA -> "ortalamada"
-        FarkTuru.ALTINDA -> "ortalamanın ${saatKisa(-s.ortalamayaFarkDk)} sa altında"
-        FarkTuru.USTUNDE -> "ortalamanın ${saatKisa(s.ortalamayaFarkDk)} sa üstünde"
+        FarkTuru.ALTINDA -> "ortalamanın ${saatKisa(-farkDk)} sa altında"
+        FarkTuru.USTUNDE -> "ortalamanın ${saatKisa(farkDk)} sa üstünde"
     }
 
     /** Saat, 1 ondalık, virgüllü: 750 dk → "12,5"; 480 → "8,0". */

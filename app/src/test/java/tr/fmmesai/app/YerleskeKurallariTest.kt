@@ -67,11 +67,39 @@ class YerleskeKurallariTest {
     fun kuyruk_yetkisizleri_ayirir_silmez() {
         val kuyruk = listOf(oge("a", "M2"), oge("b", "M7"), oge("c", "M2"))
         val (gonder, yetkisiz) = YerleskeKurallari.kuyrukAyir(kuyruk) {
-            YerleskeKurallari.yerleskeYetkiliMi("personel", "M2", it)
+            YerleskeKurallari.yerleskeYetkiliMi("personel", "M2", it.kayit.yerleske)
         }
         assertEquals(listOf("a", "c"), gonder.map { it.kayit.id })
         assertEquals(listOf("b"), yetkisiz.map { it.kayit.id })
         assertEquals(3, gonder.size + yetkisiz.size)
+    }
+
+    /** §11.1: amir kendi kaydını düzeltir / siler; başkasınınkini ve başka hattınkini değiştiremez. */
+    @Test
+    fun kayit_sahipligi_kaydetme_katmaninda() {
+        fun hata(rol: String, hat: String?, kullanici: String, k: Kayit) =
+            YerleskeKurallari.kayitYetkiHatasi(rol, hat, kullanici, k)
+        val kendi = oge("a", "M2").kayit // giren 9459
+        assertNull(hata("personel", "M2", "9459", kendi))
+        assertNull(hata("personel", "M2", "9459", kendi.copy(baslangic = "17:00", guncelleyen = "9459")))
+        assertNull(hata("personel", "M2", "9459", kendi.copy(silindi = true)))
+        val baskasi = kendi.copy(giren = "9460")
+        assertEquals(YerleskeKurallari.BASKASININ_KAYDI, hata("personel", "M2", "9459", baskasi))
+        assertEquals(YerleskeKurallari.BASKASININ_KAYDI, hata("personel", "M2", "9459", baskasi.copy(silindi = true)))
+        assertEquals(YerleskeKurallari.YETKI_YOK, hata("personel", "M2", "9459", kendi.copy(yerleske = "M7")))
+        assertEquals(YerleskeKurallari.YETKI_YOK, hata("personel", null, "9459", kendi))
+        // Yönetici herkesin kaydını iki hatta da değiştirir.
+        assertNull(hata("yonetici", null, "9461", baskasi.copy(yerleske = "M7")))
+    }
+
+    @Test
+    fun kuyrukta_baskasinin_kaydi_gonderilmez_ama_silinmez() {
+        val yabanci = oge("b", "M2").let { it.copy(islem = "guncelle", kayit = it.kayit.copy(giren = "9460")) }
+        val (gonder, yetkisiz) = YerleskeKurallari.kuyrukAyir(listOf(oge("a", "M2"), yabanci)) {
+            YerleskeKurallari.kayitYetkiHatasi("personel", "M2", "9459", it.kayit) == null
+        }
+        assertEquals(listOf("a"), gonder.map { it.kayit.id })
+        assertEquals(listOf("b"), yetkisiz.map { it.kayit.id })
     }
 
     @Test

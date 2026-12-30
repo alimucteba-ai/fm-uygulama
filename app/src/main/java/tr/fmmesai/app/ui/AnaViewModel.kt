@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import tr.fmmesai.app.BuildConfig
 import tr.fmmesai.app.FmApp
 import tr.fmmesai.app.kripto.GirisCozumu
+import tr.fmmesai.app.veri.AmirRaporHesabi
 import tr.fmmesai.app.veri.AyarKurallari
 import tr.fmmesai.app.veri.BaslangicSonucu
 import tr.fmmesai.app.veri.GeciciGiris
@@ -139,6 +142,13 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     private val _yillikIlerleme = MutableStateFlow<Pair<Int, Int>?>(null)
     val yillikIlerleme: StateFlow<Pair<Int, Int>?> = _yillikIlerleme.asStateFlow()
     private var yillikIs: Job? = null
+
+    // ---- Vardiya amiri raporu (TASARIM §11): yalnız özet tutulur, ham kayıt tutulmaz. veri = null: yükleniyor / hat tanımsız.
+    private val _amirAylik = MutableStateFlow(Yukleme<AmirRaporHesabi.Ozet?>(null, yukleniyor = true))
+    val amirAylik: StateFlow<Yukleme<AmirRaporHesabi.Ozet?>> = _amirAylik.asStateFlow()
+    private val _amirYillik = MutableStateFlow(Yukleme<AmirRaporHesabi.Ozet?>(null, yukleniyor = true))
+    val amirYillik: StateFlow<Yukleme<AmirRaporHesabi.Ozet?>> = _amirYillik.asStateFlow()
+    private var amirIs: Job? = null
 
     /** Geçici girişte çözülen kayıt (yalnız bellekte; yeni şifre belirlenince oturum saklanır). */
     private var geciciCozum: GirisCozumu? = null
@@ -331,6 +341,9 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _kayitlarim.value = Yukleme(emptyList())
         _rapor.value = Yukleme(emptyList())
         _yillik.value = Yukleme(emptyList())
+        amirIs?.cancel()
+        _amirAylik.value = Yukleme(null, yukleniyor = true)
+        _amirYillik.value = Yukleme(null, yukleniyor = true)
         _form.value = null
         _sonuc.value = null
         _kayitIslemi.value = KayitIslemi.Bos
@@ -502,6 +515,12 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             )
             return
         }
+        f.duzenlenen?.let { k ->
+            YerleskeKurallari.kayitYetkiHatasi(o.rol, _yerleskeBilgisi.value.yerleske, o.kullanici, k)?.let {
+                _kayitIslemi.value = KayitIslemi.Hata(it)
+                return
+            }
+        }
         val simdi = FmKurallari.simdi()
         val ertesi = FmKurallari.ertesiGun(baslangic, bitis)
         val sure = FmKurallari.sureDk(baslangic, bitis)
@@ -630,6 +649,34 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             val v = depo.yilKayitlari(yil) { a, t -> _yillikIlerleme.value = a to t }
             if (_yillikYil.value != yil) return@launch
             _yillik.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
+            _yillikIlerleme.value = null
+        }
+    }
+
+    /** Vardiya amirinin aylık raporu (salt okunur, kendi hattı). Yönetici kendi raporunu kullanır. */
+    fun amirAylikYukle(ay: YearMonth = _raporAy.value) {
+        if (oturum?.yonetici != false) return
+        val degisti = ay != _raporAy.value
+        _raporAy.value = ay
+        amirYukle(_amirAylik, degisti, AmirRaporHesabi.Donem(ay.year, ay.monthValue))
+    }
+
+    /** Vardiya amirinin yıllık raporu (salt okunur, kendi hattı). */
+    fun amirYillikYukle(yil: Int = _yillikYil.value) {
+        if (oturum?.yonetici != false) return
+        val degisti = yil != _yillikYil.value
+        _yillikYil.value = yil
+        amirYukle(_amirYillik, degisti, AmirRaporHesabi.Donem(yil))
+    }
+
+    private fun amirYukle(hedef: MutableStateFlow<Yukleme<AmirRaporHesabi.Ozet?>>, donemDegisti: Boolean, donem: AmirRaporHesabi.Donem) {
+        amirIs?.cancel()
+        amirIs = viewModelScope.launch {
+            hedef.value = if (donemDegisti) Yukleme(null, yukleniyor = true) else hedef.value.copy(yukleniyor = true, hata = null)
+            _yillikIlerleme.value = if (donem.ay == null) 0 to 12 else null
+            val v = depo.amirRaporu(donem) { a, t -> if (isActive) _yillikIlerleme.value = a to t }
+            ensureActive()
+            hedef.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
             _yillikIlerleme.value = null
         }
     }

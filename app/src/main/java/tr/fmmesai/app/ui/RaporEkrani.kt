@@ -124,18 +124,36 @@ fun SaatCubugu(oran: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Raporlar (yalnız yönetici): Aylık | Yıllık — TASARIM §5.6, §9.3, V3 §7-8. */
+/**
+ * Raporlar: Aylık | Yıllık — TASARIM §5.6, §9.3, V3 §7-8.
+ * Yönetici: düzenle / sil / CSV'li raporlar. Personel (vardiya amiri): kendi hattının salt okunur raporu (§11).
+ */
 @Composable
 fun RaporEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Unit) {
     var tur by rememberSaveable { mutableStateOf("Aylık") }
-    if (vm.oturum?.yonetici != true) {
+    val oturum = vm.oturum
+    if (oturum == null) {
         LaunchedEffect(Unit) { geri() }
         return
     }
+    val yonetici = oturum.yonetici
+    val yerleskeBilgisi by vm.yerleskeBilgisi.collectAsState()
+    val hat = yerleskeBilgisi.yerleske
+    val hatRozeti: (@Composable () -> Unit)? = if (!yonetici && hat != null) {
+        { HatRozeti(hat, boyut = 36.dp) }
+    } else {
+        null
+    }
     Scaffold(
         topBar = {
-            UstCubuk("Raporlar", geri = geri) {
-                IkonButon(R.drawable.ik_yenile, "Yenile", { if (tur == "Aylık") vm.raporYukle() else vm.yillikYukle() })
+            UstCubuk("Raporlar", geri = geri, baslikOnu = hatRozeti) {
+                IkonButon(R.drawable.ik_yenile, "Yenile", {
+                    when {
+                        yonetici -> if (tur == "Aylık") vm.raporYukle() else vm.yillikYukle()
+                        tur == "Aylık" -> vm.amirAylikYukle()
+                        else -> vm.amirYillikYukle()
+                    }
+                })
             }
         },
     ) { ic ->
@@ -152,7 +170,9 @@ fun RaporEkrani(vm: AnaViewModel, geri: () -> Unit, duzenle: (Kayit) -> Unit) {
                 ikon = { if (it == "Aylık") R.drawable.ik_takvim else R.drawable.ik_rapor },
                 modifier = Modifier.padding(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 12.dp),
             )
-            if (tur == "Aylık") {
+            if (!yonetici) {
+                AmirRaporu(vm, yillik = tur != "Aylık")
+            } else if (tur == "Aylık") {
                 AylikRapor(vm, duzenle)
             } else {
                 YillikRapor(vm)

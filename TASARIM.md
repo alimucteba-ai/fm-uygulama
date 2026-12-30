@@ -217,3 +217,46 @@ Testler geçer → main'e push → Actions `v1.0.<n>`. `surum.json` `en_az_versi
 ## 10. Web sürümü (PWA) — 2026-12-11
 Statik HTML + vanilla JS, `fm-uygulama/web/`, GitHub Pages: https://alimucteba-ai.github.io/fm-uygulama/ (Actions ile yayınlanır). Aynı `fm-ayar`/`fm-veri` depoları ve dosya biçimleri; WebCrypto ile §3.2 kriptosu (Android test vektörleriyle doğrulandı). Token ve K yalnız `sessionStorage`'da; çevrimdışı kuyruk yok.
 - **Kullanıcı kararı (2026-12-11): webde `BIBER` gömülmez.** Pages sitesi herkese açıktır; biber gömülürse sayfa kaynağından okunabilir ve §3'te kabul edilen risk (biber yalnız APK içinde) genişler. Sonuç: geçici (sicil) şifreyle ilk giriş ve yeni şifre belirleme yalnız Android uygulamasında yapılır; web yalnız kalıcı şifreyle girer. Derleme `vars.WEB_BIBER` ayarlı değilse biber boş bırakır; ayarlanmayacaktır.
+
+## 11. Vardiya amiri raporu ve düzenli grup ortalaması (kullanıcı isteği, 2026-12-30)
+
+Tek doğru kaynak bu bölümdür; Android ve web aynı kuralı uygular. "Vardiya amiri" = mevcut `rol=personel` (yeni rol eklenmez). Yönetici ekranlarının yetkileri ve düzeni değişmez; yalnız **yıllık ortalaması** §11.5 ile aynı kurala geçer (kullanıcı kararı, 2026-12-30).
+
+### 11.1 Yetki
+- `rol=personel` ana menüde **Raporlar** karosunu görür: **Aylık | Yıllık**, **salt okunur**.
+- Kapsam yalnız **kendi hattı**: yerleşke seçici gösterilmez, başlıkta hat rozeti olur. Hat, ekrandan değil oturumdan alınır (§9.2 kuralı) ve hesap işlevine zorunlu verilir. Hattı tanımsızsa mevcut "tanımsız" iletisi gösterilir, veri gösterilmez.
+- Amir raporunda **düzenle, sil, CSV, tek tek kayıt dökümü (açıklama, giren kişi) yoktur**; yalnız kişi başına toplamlar.
+- **Kayıtlarım** aynen kalır: amir kendi girdiği kayıtları düzeltir / siler. Başkasının girdiği kaydı değiştiremez; bu kontrol ekranın yanında kaydetme katmanında da vardır.
+
+### 11.2 İçerik
+- Kişiler: `personel.json`'da aktif ve yerleşkesi amirin hattı olan **herkes** (0 FM dahil). Kişinin tüm kayıtları sayılır (`silindi` hariç, aynı `id` bir kez).
+- **Aylık:** ay seçici; kişi başına **FM sayısı**, **toplam saat**, son FM tarihi, ortalamaya göre durum.
+- **Yıllık:** yıl seçici; kişi başına **toplam FM sayısı**, **toplam saat**, son FM tarihi, ortalamaya göre durum; dokununca **her ayın saati ve FM sayısı** (Oca…Ara).
+- Sıralama: Saat / Adet; varsayılan **Saat ↑** (en az gelen en üstte; acil çağrıda önce görülsün).
+
+### 11.3 Düzenli grup ortalaması
+- `N` = dönemdeki ay sayısı. Aylık: 1. Yıllık: geçmiş yılda 12; içinde bulunulan yılda **tamamlanmış** ay sayısı (en az 1).
+- Kişi **düzenli** sayılır: `adet >= 2 * N` **ve** `aktifAy * 2 >= N` (`aktifAy` = en az bir FM'si olan ay sayısı; içinde bulunulan ayın kayıtları da sayılır). Yani ayda ortalama 1 kez ya da yılda birkaç kez gelen ortalamaya girmez.
+- Eşikler adlandırılmış sabittir (`DUZENLI_AYLIK_ADET = 2`, `DUZENLI_AY_ORANI = 0,5`).
+- **Ortalama = yalnız düzenli kişilerin toplam süre ortalaması.** Düzenli kişide "ortalamanın X sa altında / üstünde / ortalamada" (±30 dk) yazar. Düzenli olmayanda fark **yazılmaz**, "Düzenli gelmiyor, ortalamaya dahil değil" etiketi olur; saat ve adedi yine görünür.
+- Özet kutuları: personel, FM, toplam saat, **düzenli ort. (n kişi)**. Düzenli kişi yoksa ortalama "—" ve fark yazılmaz. Ekranda kuralı anlatan tek satırlık açıklama bulunur.
+
+### 11.4 Ortak test örneği (iki platformda aynı sonuç)
+Yıl 2025 (N=12), hepsi M2, her FM 180 dk:
+
+| Kişi | FM | Düzenli | Toplam | Fark |
+|---|---|---|---|---|
+| A | her ay 2 (24) | evet | 72 sa | 18 sa altında |
+| B | her ay 3 (36) | evet | 108 sa | 18 sa üstünde |
+| C | her ay 1 (12) | hayır | 36 sa | — |
+| D | yılda 2 | hayır | 6 sa | — |
+| E | 5 ayda 6'şar (30) | hayır (aktif ay 5) | 90 sa | — |
+| F | 0 | hayır | 0 | — |
+
+Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM değil; M7 kişisi M2 amirine görünmez; silinmiş kayıt sayılmaz; içinde bulunulan yıl N (Ocak → 1, Aralık → 11); düzenli kişi yokken ortalama boş.
+
+### 11.5 Yönetici yıllık raporu (kullanıcı kararı, 2026-12-30)
+- Ortalama, fark metni, "düzenli gelmiyor" etiketi ve özet kutusu §11.3 kuralıyla hesaplanır. §9.3'teki "0'lar dahil herkesin ortalaması" tanımı **geçersizdir**.
+- Düzenli grup, seçili yerleşkede (M2 / M7 / Tümü) görünen **aktif listedeki** kişilerden oluşur. "Listede yok" kişiler satır olarak görünür, ortalamaya girmez. Böylece M2 veya M7 seçiliyken yönetici ile o hattın amiri aynı ortalamayı görür.
+- Yıllık CSV: sütunlar ve sıra aynı; `Ortalamaya_Fark_Saat` düzenli ortalamaya göredir, düzenli olmayanda **boş** bırakılır. PC çıktısı (`fm_cek.py --yil`) aynı kurala geçer.
+- Yönetici aylık raporu (düzenleme/silme, CSV; ortalama yok) aynen kalır.
