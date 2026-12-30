@@ -66,6 +66,7 @@ import tr.fmmesai.app.ui.bilesen.FmButon
 import tr.fmmesai.app.ui.bilesen.FmDiyalog
 import tr.fmmesai.app.ui.bilesen.FmKart
 import tr.fmmesai.app.ui.bilesen.HatRozeti
+import tr.fmmesai.app.ui.bilesen.kullanilabilirYukseklik
 import tr.fmmesai.app.ui.bilesen.SecimKutusu
 import tr.fmmesai.app.ui.tema.FmTema
 import tr.fmmesai.app.ui.tema.Kose
@@ -327,6 +328,7 @@ internal fun TarihSecici(ilk: LocalDate, kapat: () -> Unit, secildi: (LocalDate)
     val st = rememberDatePickerState(initialSelectedDateMillis = ilk.toEpochDay() * GUN_MS)
     DatePickerDialog(
         onDismissRequest = kapat,
+        modifier = Modifier.heightIn(max = kullanilabilirYukseklik()),
         shape = Kose.Diyalog,
         colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         confirmButton = {

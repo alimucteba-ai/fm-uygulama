@@ -12,9 +12,11 @@ import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -160,7 +162,7 @@ class EkranYerlesimTesti {
             }
         }
         dokun("Kullanıcılara git")
-        bekle("Kullanıcılar açılmadı") { rule.onAllNodesWithText("Kullanıcı ekle").fetchSemanticsNodes().isNotEmpty() }
+        bekle("Kullanıcılar açılmadı") { rule.onAllNodesWithContentDescription("Kullanıcı ekle").fetchSemanticsNodes().isNotEmpty() }
         dokun("Kullanıcı ekle")
         tamGorunur("Ekle")
         tamGorunur("Vazgeç")
@@ -308,7 +310,7 @@ class EkranYerlesimTesti {
 
     private fun vm(): AnaViewModel = ViewModelProvider(rule.activity)[AnaViewModel::class.java]
 
-    private fun dugme(metin: String) = rule.onNode(hasText(metin) and hasClickAction() and !hasSetTextAction())
+    private fun dugme(metin: String) = rule.onNode((hasText(metin) or hasContentDescription(metin)) and hasClickAction() and !hasSetTextAction())
 
     /** FmAlan: etiket alanın üstünde ayrı metindir; sıraya göre bulunur. */
     private fun alan(etiket: String): SemanticsNodeInteraction =
@@ -365,7 +367,13 @@ class EkranYerlesimTesti {
             n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }
                 ?.any { it.text.startsWith("Kullanıcı adı sicil") } == true
         })
-        bant.performScrollTo()
+        // Gerçek kaydırma hareketiyle en alta in (üst çubuk ile alt çubuk arasında)
+        repeat(12) {
+            val ust = kutu(dugme("Kapat")).bottom + 40
+            val alt = kutu(dugme("Ekle")).top - 60
+            cihaz.swipe(cihaz.displayWidth / 2, alt, cihaz.displayWidth / 2, ust, 12)
+            rule.waitForIdle()
+        }
         val b = kutu(bant)
         val e = kutu(dugme("Ekle"))
         assertTrue("Bilgi bandı $b, Ekle $e", b.bottom <= e.top)

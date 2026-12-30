@@ -37,12 +37,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import tr.fmmesai.app.R
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.ui.bilesen.AlanEtiketi
@@ -122,7 +124,8 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = { if (!isleniyor) ekleAcik = true },
-                icon = { Icon(painterResource(R.drawable.ik_ekle), contentDescription = null, modifier = Modifier.size(26.dp)) },
+                // Bu düğme türü metnini TalkBack'e vermez; ad ikondan okunur.
+                icon = { Icon(painterResource(R.drawable.ik_ekle), contentDescription = "Kullanıcı ekle", modifier = Modifier.size(26.dp)) },
                 text = { Text("Kullanıcı ekle", style = MaterialTheme.typography.labelLarge) },
                 containerColor = FmTema.ek.anaButon,
                 contentColor = FmTema.ek.anaButonUst,
@@ -376,6 +379,8 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
         FmKripto.kullaniciAdiGecerli(FmKurallari.sicilNormal(sicil))
 
     val odak = LocalFocusManager.current
+    val kaydirma = rememberScrollState()
+    val kapsam = rememberCoroutineScope()
     BackHandler(onBack = kapat)
 
     Scaffold(
@@ -401,7 +406,7 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
             Modifier
                 .padding(ic)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(kaydirma)
                 .padding(Olcu.EkranKenar),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -424,6 +429,7 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
                         // Sonuç listesi kapanır; dolan Sicil/Ad, Rol ve Yerleşke hemen görünür.
                         sorgu = ""
                         odak.clearFocus()
+                        kapsam.launch { kaydirma.scrollTo(0) }
                     },
                 ) {
                     Row(

@@ -142,7 +142,7 @@ fun FmDiyalog(
  * uzun diyalogların alt düğmesi gezinme tuşlarının altında kalır.
  */
 @Composable
-private fun kullanilabilirYukseklik(): Dp {
+internal fun kullanilabilirYukseklik(): Dp {
     val yogunluk = LocalDensity.current
     val ic = WindowInsets.systemBars.union(WindowInsets.ime)
     val tam = LocalView.current.rootView.height
