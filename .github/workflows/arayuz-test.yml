@@ -46,6 +46,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: default
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash app/src/androidTest/arayuz-test.sh

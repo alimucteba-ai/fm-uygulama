@@ -1,5 +1,6 @@
 package tr.fmmesai.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
@@ -38,10 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import tr.fmmesai.app.R
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.ui.bilesen.AlanEtiketi
@@ -95,6 +96,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     val bilgi by vm.kullaniciBilgi.collectAsState()
     val personel by vm.personel.collectAsState()
     var ekleAcik by remember { mutableStateOf(false) }
+    val listeDurumu = rememberLazyListState()
     var onay by remember { mutableStateOf<KullaniciOnayi?>(null) }
 
     if (!oturum.yonetici) {
@@ -102,6 +104,14 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
         return
     }
     LaunchedEffect(Unit) { vm.kullanicilarYukle() }
+
+    if (ekleAcik) {
+        KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
+            ekleAcik = false
+            vm.kullaniciEkle(sicil, ad, rol, yerleske)
+        }
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -136,6 +146,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                 modifier = Modifier.padding(horizontal = Olcu.EkranKenar, vertical = 10.dp),
             )
             LazyColumn(
+                state = listeDurumu,
                 contentPadding = PaddingValues(start = Olcu.ListeKenar, end = Olcu.ListeKenar, top = 2.dp, bottom = 112.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -150,13 +161,6 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                     )
                 }
             }
-        }
-    }
-
-    if (ekleAcik) {
-        KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
-            ekleAcik = false
-            vm.kullaniciEkle(sicil, ad, rol, yerleske)
         }
     }
 
@@ -349,7 +353,10 @@ fun MenuOgesi(ikon: Int, metin: String, enabled: Boolean = true, tehlike: Boolea
     )
 }
 
-/** Kullanıcı ekle — tam ekran pencere (V3 §7-11): arama, sonuçlar, Sicil + Ad, Rol; altta Vazgeç / Ekle. */
+/**
+ * Kullanıcı ekle — tam ekran (V3 §7-11): arama, sonuçlar, Sicil + Ad, Rol; altta Vazgeç / Ekle.
+ * Ana pencerede çizilir. Dialog kullanılmaz: orada içerik pencereden uzun ölçülüyor, Ekle gezinme tuşlarının altında kalıyordu.
+ */
 @Composable
 internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ekle: (String, String, String, String?) -> Unit) {
     var sorgu by remember { mutableStateOf("") }
@@ -368,124 +375,124 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
     val gecerli = sicil.isNotBlank() && ad.isNotBlank() &&
         FmKripto.kullaniciAdiGecerli(FmKurallari.sicilNormal(sicil))
 
-    Dialog(
-        onDismissRequest = kapat,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Scaffold(
-                topBar = {
-                    UstCubuk("Kullanıcı ekle") {
-                        IkonButon(R.drawable.ik_kapat, "Kapat", kapat)
-                    }
-                },
-                bottomBar = {
-                    AltEylemCubugu {
-                        FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
-                        FmButon(
-                            "Ekle",
-                            onClick = { ekle(sicil, ad.trim(), rol, yerleskeSecimi.takeIf { it != "Otomatik" }) },
-                            ikon = R.drawable.ik_ekle,
-                            enabled = gecerli,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                },
-            ) { ic ->
-                Column(
-                    Modifier
-                        .padding(ic)
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(Olcu.EkranKenar),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+    val odak = LocalFocusManager.current
+    BackHandler(onBack = kapat)
+
+    Scaffold(
+        topBar = {
+            UstCubuk("Kullanıcı ekle") {
+                IkonButon(R.drawable.ik_kapat, "Kapat", kapat)
+            }
+        },
+        bottomBar = {
+            AltEylemCubugu {
+                FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
+                FmButon(
+                    "Ekle",
+                    onClick = { ekle(sicil, ad.trim(), rol, yerleskeSecimi.takeIf { it != "Otomatik" }) },
+                    ikon = R.drawable.ik_ekle,
+                    enabled = gecerli,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+    ) { ic ->
+        Column(
+            Modifier
+                .padding(ic)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(Olcu.EkranKenar),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FmAlan(
+                etiket = "Personel listesinde ara",
+                deger = sorgu,
+                degisti = { sorgu = it },
+                ikon = R.drawable.ik_ara,
+                yerTutucu = "Ad veya sicil",
+            )
+            bulunan.forEach { p ->
+                val secili = FmKurallari.sicilNormal(p.sicil) == FmKurallari.sicilNormal(sicil) && p.ad == ad
+                FmKart(
+                    serit = hatRengi(p.yerleske),
+                    kenar = if (secili) MaterialTheme.colorScheme.primary else FmTema.ek.kartKenar,
+                    kenarKalinlik = if (secili) 3.dp else 1.5.dp,
+                    onClick = {
+                        sicil = FmKurallari.sicilNormal(p.sicil)
+                        ad = p.ad
+                        // Sonuç listesi kapanır; dolan Sicil/Ad, Rol ve Yerleşke hemen görünür.
+                        sorgu = ""
+                        odak.clearFocus()
+                    },
                 ) {
-                    FmAlan(
-                        etiket = "Personel listesinde ara",
-                        deger = sorgu,
-                        degisti = { sorgu = it },
-                        ikon = R.drawable.ik_ara,
-                        yerTutucu = "Ad veya sicil",
-                    )
-                    bulunan.forEach { p ->
-                        val secili = FmKurallari.sicilNormal(p.sicil) == FmKurallari.sicilNormal(sicil) && p.ad == ad
-                        FmKart(
-                            serit = hatRengi(p.yerleske),
-                            kenar = if (secili) MaterialTheme.colorScheme.primary else FmTema.ek.kartKenar,
-                            kenarKalinlik = if (secili) 3.dp else 1.5.dp,
-                            onClick = {
-                                sicil = FmKurallari.sicilNormal(p.sicil)
-                                ad = p.ad
-                            },
-                        ) {
-                            Row(
-                                Modifier
-                                    .heightIn(min = Olcu.DokunmaEnAz)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(p.ad, style = MaterialTheme.typography.titleSmall)
-                                    Text("Sicil ${FmKurallari.sicilNormal(p.sicil)}", style = MaterialTheme.typography.bodyMedium)
-                                }
-                                HatRozeti(p.yerleske, boyut = 30.dp)
-                                if (secili) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
+                    Row(
+                        Modifier
+                            .heightIn(min = Olcu.DokunmaEnAz)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.ad, style = MaterialTheme.typography.titleSmall)
+                            Text("Sicil ${FmKurallari.sicilNormal(p.sicil)}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        HatRozeti(p.yerleske, boyut = 30.dp)
+                        if (secili) {
+                            Spacer(Modifier.width(8.dp))
+                            Icon(painterResource(R.drawable.ik_onay), contentDescription = "seçili", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        FmAlan(
-                            etiket = "Sicil no",
-                            deger = sicil,
-                            degisti = { sicil = it.trim() },
-                            modifier = Modifier.weight(1f),
-                        )
-                        FmAlan(
-                            etiket = "Ad soyad",
-                            deger = ad,
-                            degisti = { ad = it },
-                            modifier = Modifier.weight(1.6f),
-                        )
-                    }
-                    Column {
-                        AlanEtiketi("Rol")
-                        BolumluSecici(
-                            secenekler = listOf("personel", "yonetici"),
-                            secili = rol,
-                            onSec = { rol = it },
-                            etiket = { rolMetni(it) },
-                        )
-                    }
-                    Column {
-                        AlanEtiketi("Yerleşke")
-                        BolumluSecici(
-                            secenekler = listOf("Otomatik", "M2", "M7"),
-                            secili = yerleskeSecimi,
-                            onSec = { yerleskeSecimi = it },
-                            etiket = { it },
-                            rozet = { if (it == "Otomatik") null else it },
-                        )
-                        Text(
-                            if (yerleskeSecimi == "Otomatik") {
-                                "Otomatik: personel listesinden " + (listeden?.let { "($it)" } ?: "— listede yok, yerleşke tanımsız olur")
-                            } else {
-                                "Atanmış: $yerleskeSecimi (listeden bağımsız)"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
-                    Bant(
-                        "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
-                            "kişi ilk girişte kendi şifresini belirler.",
-                        tur = BantTuru.BILGI,
-                    )
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FmAlan(
+                    etiket = "Sicil no",
+                    deger = sicil,
+                    degisti = { sicil = it.trim() },
+                    modifier = Modifier.weight(1f),
+                )
+                FmAlan(
+                    etiket = "Ad soyad",
+                    deger = ad,
+                    degisti = { ad = it },
+                    modifier = Modifier.weight(1.6f),
+                )
+            }
+            Column {
+                AlanEtiketi("Rol")
+                BolumluSecici(
+                    secenekler = listOf("personel", "yonetici"),
+                    secili = rol,
+                    onSec = { rol = it },
+                    etiket = { rolMetni(it) },
+                )
+            }
+            Column {
+                AlanEtiketi("Yerleşke")
+                BolumluSecici(
+                    secenekler = listOf("Otomatik", "M2", "M7"),
+                    secili = yerleskeSecimi,
+                    onSec = { yerleskeSecimi = it },
+                    etiket = { it },
+                    rozet = { if (it == "Otomatik") null else it },
+                    agirlik = { if (it == "Otomatik") 1.8f else 1f },
+                )
+                Text(
+                    if (yerleskeSecimi == "Otomatik") {
+                        "Otomatik: personel listesinden " + (listeden?.let { "($it)" } ?: "— listede yok, yerleşke tanımsız olur")
+                    } else {
+                        "Atanmış: $yerleskeSecimi (listeden bağımsız)"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Bant(
+                "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
+                    "kişi ilk girişte kendi şifresini belirler.",
+                tur = BantTuru.BILGI,
+            )
         }
     }
 }

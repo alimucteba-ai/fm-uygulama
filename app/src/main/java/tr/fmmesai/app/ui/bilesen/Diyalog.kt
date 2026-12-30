@@ -1,5 +1,6 @@
 package tr.fmmesai.app.ui.bilesen
 
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,11 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -22,14 +27,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import tr.fmmesai.app.ui.tema.FmTema
 import tr.fmmesai.app.ui.tema.Kose
 
@@ -49,6 +59,7 @@ fun FmDiyalog(
     icerik: @Composable ColumnScope.() -> Unit,
     butonlar: @Composable ColumnScope.() -> Unit,
 ) {
+    val enCok = kullanilabilirYukseklik()
     Dialog(
         onDismissRequest = { if (kapatilabilir) onKapat() },
         properties = DialogProperties(
@@ -57,8 +68,12 @@ fun FmDiyalog(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        val pencere = (LocalView.current.parent as? DialogWindowProvider)?.window
+        // Klavye açılınca pencere klavyenin üstüne taşınır; enCok da küçülür, düğmeler görünür kalır.
+        SideEffect { pencere?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE) }
         Surface(
             modifier = Modifier
+                .heightIn(max = enCok)
                 .padding(horizontal = 18.dp, vertical = 24.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth(),
@@ -119,6 +134,20 @@ fun FmDiyalog(
             }
         }
     }
+}
+
+/**
+ * Sistem çubukları ve klavye dışında kalan yükseklik (ana pencereden okunur).
+ * Android 15'te Dialog penceresi bu alana sığdırılır ama Compose içeriği tam ekran boyunda ölçer; sınır verilmezse
+ * uzun diyalogların alt düğmesi gezinme tuşlarının altında kalır.
+ */
+@Composable
+private fun kullanilabilirYukseklik(): Dp {
+    val yogunluk = LocalDensity.current
+    val ic = WindowInsets.systemBars.union(WindowInsets.ime)
+    val tam = LocalView.current.rootView.height
+    if (tam <= 0) return Dp.Infinity
+    return with(yogunluk) { (tam - ic.getTop(this) - ic.getBottom(this)).coerceAtLeast(0).toDp() }
 }
 
 /** Diyalog gövde metni: 18 sp, ortalı. */

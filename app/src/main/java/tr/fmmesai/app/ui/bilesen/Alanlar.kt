@@ -213,6 +213,8 @@ fun <T> BolumluSecici(
     yonIkonu: (T) -> Float? = { null },
     /** TalkBack metni (ör. "Saate göre, azalan"); varsayılan etiket. */
     aciklama: (T) -> String = etiket,
+    /** Bölümün genişlik payı; uzun etiketli bölüm kısaltılmasın diye büyütülür. */
+    agirlik: (T) -> Float = { 1f },
 ) {
     val cs = MaterialTheme.colorScheme
     val vurgu = FmTema.ek.vurgu
@@ -231,7 +233,7 @@ fun <T> BolumluSecici(
             val tanim = aciklama(s)
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(agirlik(s))
                     .fillMaxHeight()
                     .background(if (sec) cs.primary else cs.surface)
                     .clickable(enabled = enabled, role = Role.Tab) { onSec(s) }

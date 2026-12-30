@@ -370,11 +370,14 @@ internal fun SaatSecici(baslik: String, ilk: String?, kapat: () -> Unit, secildi
             )
         },
         butonlar = {
-            FmButon("Tamam", onClick = {
-                secildi(FmKurallari.saat(st.hour * 60 + st.minute))
-                kapat()
-            }, ikon = R.drawable.ik_onay)
-            FmButon("İptal", onClick = kapat, tur = ButonTuru.IKINCIL)
+            // Yan yana: küçük ekranda kadrana, klavye açıkken saat alanına yer kalır.
+            Row(horizontalArrangement = Arrangement.spacedBy(Olcu.Bosluk2)) {
+                FmButon("İptal", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
+                FmButon("Tamam", onClick = {
+                    secildi(FmKurallari.saat(st.hour * 60 + st.minute))
+                    kapat()
+                }, modifier = Modifier.weight(1f))
+            }
         },
     )
 }

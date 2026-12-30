@@ -4,9 +4,11 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
@@ -31,6 +33,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
+import tr.fmmesai.app.kripto.KullaniciKaydi
+import tr.fmmesai.app.kripto.KullaniciMeta
 import tr.fmmesai.app.ui.AnaViewModel
 import tr.fmmesai.app.ui.FmGirisEkrani
 import tr.fmmesai.app.ui.KullaniciEkleEkrani
@@ -40,11 +44,14 @@ import tr.fmmesai.app.ui.SifreDegistirEkrani
 import tr.fmmesai.app.ui.TarihSecici
 import tr.fmmesai.app.ui.TelafiSecici
 import tr.fmmesai.app.ui.YeniSifreEkrani
+import tr.fmmesai.app.ui.YerleskeAtaDiyalogu
 import tr.fmmesai.app.ui.bilesen.ButonTuru
 import tr.fmmesai.app.ui.bilesen.DiyalogMetni
 import tr.fmmesai.app.ui.bilesen.FmButon
 import tr.fmmesai.app.ui.bilesen.FmDiyalog
 import tr.fmmesai.app.ui.tema.FmTema
+import tr.fmmesai.app.veri.AyarKurallari.KullaniciDurumu
+import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import tr.fmmesai.app.veri.Oturum
 import tr.fmmesai.app.veri.Personel
 import tr.fmmesai.app.veri.TelafiVarsayilan
@@ -132,6 +139,9 @@ class EkranYerlesimTesti {
         rule.onNode(hasText("DENEME KİŞİ 7") and hasClickAction()).performScrollTo()
         dokunDugum(rule.onNode(hasText("DENEME KİŞİ 7") and hasClickAction()), "DENEME KİŞİ 7")
         goruntu("secildi")
+        // Sonuç listesi kapandı; dolan alanlar ve rol kaydırmadan görünür
+        assertEquals(0, rule.onAllNodes(hasText("DENEME KİŞİ 8")).fetchSemanticsNodes().size)
+        tamGorunurDugum(alan("Ad soyad"), "Ad soyad")
         sonIcerikCubugunUstunde()
         dokun("Ekle")
         assertEquals("9107|DENEME KİŞİ 7", eklenen)
@@ -145,11 +155,12 @@ class EkranYerlesimTesti {
         goster {
             val nav = rememberNavController()
             NavHost(nav, startDestination = "ana") {
-                composable("ana") { FmButon("Kullanıcılara git", onClick = { nav.navigate("k") }) }
+                composable("ana") { Box(Modifier.safeDrawingPadding()) { FmButon("Kullanıcılara git", onClick = { nav.navigate("k") }) } }
                 composable("k") { KullanicilarEkrani(vm, yonetici, geri = { nav.popBackStack() }) }
             }
         }
-        dugme("Kullanıcılara git").performClickSem()
+        dokun("Kullanıcılara git")
+        bekle("Kullanıcılar açılmadı") { rule.onAllNodesWithText("Kullanıcı ekle").fetchSemanticsNodes().isNotEmpty() }
         dokun("Kullanıcı ekle")
         tamGorunur("Ekle")
         tamGorunur("Vazgeç")
@@ -216,6 +227,23 @@ class EkranYerlesimTesti {
         tamGorunur("İptal")
         dokun("Tamam")
         assertEquals(LocalDate.of(2026, 8, 31), secilen)
+    }
+
+    @Test
+    fun yerleskeAta() {
+        var atanan: String? = null
+        val satir = KullaniciSatiri(
+            KullaniciKaydi(h = "00", salt = "", iv = "", ct = ""),
+            KullaniciMeta("9999", "DENEME KİŞİ", "personel"),
+            KullaniciDurumu.AKTIF,
+        )
+        goster { YerleskeAtaDiyalogu(satir, "M2", kapat = {}, kaydet = { atanan = it }) }
+        tamGorunur("Vazgeç")
+        val m7 = rule.onAllNodes(hasClickAction() and hasText("M7"))[0]
+        m7.performScrollTo()
+        dokunDugum(m7, "M7", tamOlmali = false)
+        dokun("Kaydet")
+        assertEquals("M7", atanan)
     }
 
     @Test
@@ -286,12 +314,6 @@ class EkranYerlesimTesti {
     private fun alan(etiket: String): SemanticsNodeInteraction =
         rule.onAllNodes(hasSetTextAction())[listOf("Personel listesinde ara", "Sicil no", "Ad soyad").indexOf(etiket)]
 
-    private fun SemanticsNodeInteraction.performClickSem() {
-        val d = fetchSemanticsNode()
-        rule.runOnUiThread { d.config[SemanticsActions.OnClick].action!!.invoke() }
-        rule.waitForIdle()
-    }
-
     /** Öğenin fiziksel ekrandaki yeri (diyalog penceresi dahil, kırpılmadan). */
     private fun kutu(d: SemanticsNodeInteraction): Rect {
         rule.waitForIdle()
@@ -322,7 +344,7 @@ class EkranYerlesimTesti {
         val r = kutu(d)
         val alan = kullanilabilirAlan()
         val yogunluk = rule.activity.resources.displayMetrics.density
-        assertTrue("'$metin' $r kullanılabilir alanın $alan dışında", alan.contains(r))
+        assertTrue("'$metin' $r kullanılabilir alanın $alan dışında", Rect(alan).apply { inset(-2, -2) }.contains(r)) // 2 px yuvarlama payı
         assertTrue("'$metin' ezilmiş: ${r.height() / yogunluk} dp", r.height() >= 40 * yogunluk)
         return r
     }
