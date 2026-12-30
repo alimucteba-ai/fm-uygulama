@@ -130,7 +130,10 @@ class EkranYerlesimTesti {
     fun kullaniciEkle_klavyeAcik() {
         var eklenen: String? = null
         goster { KullaniciEkleEkrani(ornekPersonel, kapat = {}) { s, a, _, _ -> eklenen = "$s|$a" } }
-        alan("Sicil no").performScrollTo().performTextInput("9999")
+        // Önce klavye tam açılsın; yoksa sonraki dokunuş klavye açılmadan önceki konuma gider
+        alan("Sicil no").performScrollTo()
+        klavyeyiAc("Sicil no")
+        alan("Sicil no").performTextInput("9999")
         alan("Ad soyad").performScrollTo()
         klavyeyiAc("Ad soyad")
         alan("Ad soyad").performTextInput("DENEME YENİ")
