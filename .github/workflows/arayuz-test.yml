@@ -18,9 +18,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 34, 35]
+        api: [26, 29, 34, 35]
+        kod: [yeni, eski]
+    env:
+      KOD: ${{ matrix.kod }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Eski kod (karşılaştırma)
+        if: matrix.kod == 'eski'
+        run: git checkout 6184969d890a3cc1e72eb73f789af8c22c44c5f9 -- app/src/main
 
       - uses: actions/setup-java@v4
         with:
@@ -55,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arayuz-api${{ matrix.api }}
+          name: qa-${{ matrix.kod }}-api${{ matrix.api }}
           path: arayuz-sonuc/
           if-no-files-found: ignore
           retention-days: 14
