@@ -1,8 +1,9 @@
 // FM Mesai web: veri deposu (fm-veri) işlemleri (KayitDeposu.kt'nin karşılığı). TASARIM §4.
 // Çevrimdışı kuyruk YOKTUR (web'de kişisel veri tarayıcıda kalıcı tutulmaz): gönderilemeyen kayıt hata olarak bildirilir.
 import * as G from "./github.js";
-import { TELAFI_SIK, TELAFI_TUM, YETKI_YOK, ay, birlestir, cakisanlar, kayitYolu, kayitlariOku, kullaniciYerleskesi, yerleskeYetkiliMi } from "./kurallar.js";
+import { TANIMSIZ_MESAJ, TELAFI_SIK, TELAFI_TUM, YETKI_YOK, ay, birlestir, cakisanlar, kayitYolu, kayitlariOku, kullaniciYerleskesi, yerleskeYetkiliMi } from "./kurallar.js";
 import { IslemHatasi, hataMetni } from "./oturum.js";
+import { amirHesapla } from "./rapor.js";
 
 const KAYIT_YOLU_DESEN = /^kayitlar\/\d{4}-\d{2}\/[^/]+\.json$/;
 
@@ -58,7 +59,11 @@ export async function cakismaKontrolu(o, yeni) {
  * Dosya sahibi = kaydı GİREN kullanıcı (yönetici başkasının kaydını düzenlerse sahibinin dosyasında güncellenir).
  * sha ile PUT; 409/422 çakışmada yeniden oku-birleştir, en çok 3 tekrar.
  */
+export const BASKASININ_KAYDI = "Başkasının girdiği kaydı değiştiremez veya silemezsiniz";
+
 export async function kaydet(o, kayit, islem) {
+  // §11.1: yönetici dışında yalnız kendi girdiği kayıt yazılabilir (ekran düğmesi gizlemekle yetinilmez; kural burada da uygulanır).
+  if (o.rol !== "yonetici" && kayit.giren !== o.kullanici) throw new IslemHatasi(BASKASININ_KAYDI);
   if (!yerleskeYetkiliMi(o.rol, yerleskeBilgisi(o).yerleske, kayit.yerleske)) throw new IslemHatasi(YETKI_YOK);
   const yol = kayitYolu(ay(kayit.tarih), kayit.giren);
   const mesaj = `FM: ${o.kullanici} ${kayit.tarih} ${kayit.sicil} ${islem}`;
@@ -103,6 +108,23 @@ export async function yilKayitlari(o, yil, ilerleme) {
     ilerleme(ay, 12);
   }
   return tum;
+}
+
+// ---------------------------------------------------------------- vardiya amiri raporu (TASARIM §11)
+/** Amirin hattı OTURUMDAN gelir (ekrandan değil). Yönetici bu yoldan rapor almaz; hat tanımsızsa veri gösterilmez. */
+export function amirHatti(o) {
+  if (o.rol === "yonetici") throw new IslemHatasi("Yönetici raporları yönetici ekranından alınır.");
+  const y = yerleskeBilgisi(o).yerleske;
+  if (!y) throw new IslemHatasi(TANIMSIZ_MESAJ);
+  return y;
+}
+
+/** Salt okunur amir raporu. ay verilirse aylık ("YYYY-MM"), yoksa yıllık. Dönüşte kayıt dökümü yoktur. */
+export async function amirRaporu(o, { ay = null, yil, bugun, siralama = "SAAT", artan = true }, ilerleme = () => {}) {
+  const hat = amirHatti(o);
+  const personel = personelOnbellek.length ? personelOnbellek : await personelGetir(o);
+  const kayitlar = ay ? await ayTumKayitlari(o, ay) : await yilKayitlari(o, yil, ilerleme);
+  return amirHesapla({ kayitlar, personel, hat, yil, ay, bugun, siralama, artan });
 }
 
 export { KAYIT_YOLU_DESEN };

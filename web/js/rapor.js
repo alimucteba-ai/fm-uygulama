@@ -101,6 +101,83 @@ export function sayiEki(n) {
   return `${n}'${ek}`;
 }
 
+// ---------------------------------------------------------------- vardiya amiri raporu (TASARIM §11) — salt okunur, yalnız kendi hattı
+// Eşikler adlandırılmış sabittir (§11.3).
+export const DUZENLI_AYLIK_ADET = 2;
+export const DUZENLI_AY_ORANI = 0.5;
+
+/**
+ * §11.3 N: dönemdeki ay sayısı. Geçmiş yıl 12; içinde bulunulan yıl = tamamlanmış ay sayısı (Ocak → 0 → en az 1, Aralık → 11);
+ * gelecek yıl en az 1. bugun: "YYYY-MM-DD".
+ */
+export function donemAySayisi(yil, bugun) {
+  const by = Number(bugun.slice(0, 4)), bm = Number(bugun.slice(5, 7));
+  if (yil < by) return 12;
+  if (yil > by) return 1;
+  return Math.max(1, bm - 1);
+}
+
+/** §11.3: adet >= 2·N ve aktifAy·2 >= N. */
+export const duzenliMi = (adet, aktifAy, n) => adet >= DUZENLI_AYLIK_ADET * n && aktifAy >= n * DUZENLI_AY_ORANI;
+
+/** Yerinde sıralar: Saat/Adet, artan = küçükten büyüğe; eşitlikte ad (Türkçe), sonra sicil. */
+export function amirSirala(satirlar, siralama = "SAAT", artan = true) {
+  const anahtar = siralama === "SAAT" ? (x) => x.toplamDk : (x) => x.adet;
+  return satirlar.sort((a, b) => (artan ? anahtar(a) - anahtar(b) : anahtar(b) - anahtar(a)) || trSiralama.compare(a.ad, b.ad) || a.sicil.localeCompare(b.sicil));
+}
+
+/**
+ * Amir raporu hesabı. hat ZORUNLU (oturumdan gelir; boşsa hata): kapsam o hattın aktif personelidir, başka hat hiç görünmez.
+ * Kişinin silinmemiş kayıtları sayılır (aynı id bir kez). ay verilirse (YYYY-MM) aylık (N=1), yoksa yıllık.
+ * Ortalama = yalnız düzenli kişilerin toplam süre ortalaması (dk); düzenli yoksa null. Düzenli olmayanda fark yoktur (null).
+ * Dönüş satırlarında kayıt dökümü YOKTUR; yalnız toplamlar ve ay dağılımı.
+ */
+export function amirHesapla({ kayitlar, personel, hat, yil, ay = null, bugun, siralama = "SAAT", artan = true }) {
+  const h = yerleskeNormal(hat);
+  if (!h) throw new Error("Amir raporu için hat zorunludur.");
+  const n = ay ? 1 : donemAySayisi(yil, bugun);
+  const kisiler = new Map();
+  for (const p of personel) if (p.aktif !== false && yerleskeNormal(p.yerleske) === h) kisiler.set(sicilNormal(p.sicil), p);
+  const tekil = new Map();
+  for (const k of kayitlar) {
+    if (k.silindi) continue;
+    const donemde = ay ? String(k.tarih).slice(0, 7) === ay : yilOf(k.tarih) === yil;
+    if (donemde && kisiler.has(sicilNormal(k.sicil))) tekil.set(k.id, k);
+  }
+  const gruplar = new Map();
+  for (const k of tekil.values()) {
+    const sc = sicilNormal(k.sicil);
+    if (!gruplar.has(sc)) gruplar.set(sc, []);
+    gruplar.get(sc).push(k);
+  }
+  const ham = [...kisiler].filter(([sc]) => sc !== "").map(([sicil, p]) => {
+    const liste = gruplar.get(sicil) || [];
+    const son = liste.reduce((m, k) => (!m || k.tarih + k.baslangic > m.tarih + m.baslangic ? k : m), null);
+    const aylikDk = new Array(12).fill(0), aylikAdet = new Array(12).fill(0);
+    for (const k of liste) { const a = ayOf(k.tarih); if (a) { aylikDk[a - 1] += k.sure_dk; aylikAdet[a - 1]++; } }
+    const aktifAy = aylikAdet.filter((x) => x > 0).length;
+    return {
+      sicil, ad: p.ad, yerleske: h, adet: liste.length, toplamDk: liste.reduce((t, k) => t + k.sure_dk, 0), sonFm: son?.tarih ?? null,
+      aylikDk, aylikAdet, aktifAy, duzenli: duzenliMi(liste.length, aktifAy, n), ortalamayaFarkDk: null,
+    };
+  });
+  const duzenliler = ham.filter((x) => x.duzenli);
+  const ortalamaDk = duzenliler.length ? duzenliler.reduce((t, x) => t + x.toplamDk, 0) / duzenliler.length : null;
+  const satirlar = ham.map((x) => ({ ...x, ortalamayaFarkDk: x.duzenli ? Math.round(x.toplamDk - ortalamaDk) : null }));
+  amirSirala(satirlar, siralama, artan);
+  return {
+    yil, ay, yerleske: h, donemAySayisi: n, personelSayisi: satirlar.length, fmAdedi: satirlar.reduce((t, x) => t + x.adet, 0),
+    toplamDk: satirlar.reduce((t, x) => t + x.toplamDk, 0), duzenliSayisi: duzenliler.length, ortalamaDk, satirlar,
+  };
+}
+
+/** Düzenli satırda "ortalamanın X sa altında/üstünde" ya da "ortalamada"; düzenli değilse null (fark yazılmaz). */
+export function amirFarkMetni(s) {
+  return s.duzenli ? farkMetni({ ortalamayaFarkDk: s.ortalamayaFarkDk }) : null;
+}
+export const amirFarkTuru = (s) => (s.duzenli ? farkTuru({ ortalamayaFarkDk: s.ortalamayaFarkDk }) : null);
+export const DUZENLI_DEGIL_ETIKETI = "Düzenli gelmiyor, ortalamaya dahil değil";
+
 // ---------------------------------------------------------------- CSV (UTF-8 BOM, ';', \r\n, Türkçe Excel)
 const csvAlan = (s) => (/[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 const ondalik = (dk) => (dk / 60).toFixed(2).replace(".", ",");
