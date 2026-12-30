@@ -61,7 +61,7 @@ fun FmDiyalog(
     butonlar: @Composable ColumnScope.() -> Unit,
 ) {
     val enCok = kullanilabilirYukseklik()
-    // Klavye açıkken yer azsa başlık küçülür (dikey, kısa ekran); çok azsa (yatay) tüm diyalog kayar.
+    // Klavye açıkken yer azsa başlık küçülür (dikey, kısa ekran); çok azsa (yatay) gizlenir ve düğmeler içerikle kayar.
     val dar = klavyeAcik() && enCok < 360.dp
     val tumuKayar = klavyeAcik() && enCok < AlcakSinir
     val tumKaydirma = rememberScrollState()
@@ -88,7 +88,7 @@ fun FmDiyalog(
         ) {
             // İçeriğin yeri değişmez, yalnız kaydırma değişir; böylece odak ve klavye korunur.
             Column(if (tumuKayar) Modifier.verticalScroll(tumKaydirma) else Modifier) {
-                Column(
+                if (!tumuKayar) Column(
                     Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.primary)
