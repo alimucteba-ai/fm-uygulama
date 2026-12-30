@@ -39,13 +39,10 @@ calistir() { # gezinme boyut yoğunluk yazı ad yatay(1/0)
   fi
 }
 
-for g in 3tus hareket; do
-  [ "$g" = hareket ] && [ "$api" -lt 29 ] && continue # hareketle gezinme Android 10 ile geldi
-  calistir $g 720x1280 320 1.0 360x640 0
-  calistir $g 720x1280 320 1.5 360x640 0
-  calistir $g 1080x2340 420 1.0 411x891 0
-  calistir $g 1080x2340 420 1.0 411x891 1
-done
+# Samsung A55'e yakın: 1080x2340, 450 dpi (384x832 dp), 3 tuş, dikey. 510 dpi: "ekran yakınlaştırma" büyütülmüş.
+calistir 3tus 1080x2340 450 1.0 A55-384x832 0
+calistir 3tus 1080x2340 450 1.3 A55-384x832 0
+calistir 3tus 1080x2340 510 1.3 A55-buyuk-339x734 0
 
 adb pull /sdcard/Android/data/tr.fmmesai.app/files/ekran "$CIKTI/" > /dev/null
 cat "$ozet"
