@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -60,6 +61,11 @@ fun FmDiyalog(
     butonlar: @Composable ColumnScope.() -> Unit,
 ) {
     val enCok = kullanilabilirYukseklik()
+    // Klavye açıkken yer azsa başlık küçülür (dikey, kısa ekran); çok azsa (yatay) tüm diyalog kayar.
+    val dar = klavyeAcik() && enCok < 360.dp
+    val tumuKayar = klavyeAcik() && enCok < AlcakSinir
+    val tumKaydirma = rememberScrollState()
+    val icerikKaydirma = rememberScrollState()
     Dialog(
         onDismissRequest = { if (kapatilabilir) onKapat() },
         properties = DialogProperties(
@@ -74,13 +80,14 @@ fun FmDiyalog(
         Surface(
             modifier = Modifier
                 .heightIn(max = enCok)
-                .padding(horizontal = 18.dp, vertical = 24.dp)
+                .padding(horizontal = 18.dp, vertical = if (dar) 8.dp else 24.dp)
                 .widthIn(max = 520.dp)
                 .fillMaxWidth(),
             shape = Kose.Diyalog,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Column {
+            // İçeriğin yeri değişmez, yalnız kaydırma değişir; böylece odak ve klavye korunur.
+            Column(if (tumuKayar) Modifier.verticalScroll(tumKaydirma) else Modifier) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -96,16 +103,20 @@ fun FmDiyalog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 76.dp)
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                            .heightIn(min = if (dar) 40.dp else 76.dp)
+                            .padding(horizontal = 20.dp, vertical = if (dar) 4.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (ikon != null) {
-                            Icon(painterResource(ikon), contentDescription = null, tint = FmTema.ek.vurgu, modifier = Modifier.size(32.dp))
+                            Icon(painterResource(ikon), contentDescription = null, tint = FmTema.ek.vurgu, modifier = Modifier.size(if (dar) 24.dp else 32.dp))
                             Spacer(Modifier.width(14.dp))
                         }
                         Column {
-                            Text(baslik, style = MaterialTheme.typography.headlineSmall, color = Color.White)
+                            Text(
+                                baslik,
+                                style = if (dar) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                            )
                             if (altBaslik != null) {
                                 Text(altBaslik, style = MaterialTheme.typography.bodyMedium, color = Color.White)
                             }
@@ -119,9 +130,7 @@ fun FmDiyalog(
                     )
                 }
                 Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
+                    modifier = (if (tumuKayar) Modifier else Modifier.weight(1f, fill = false).verticalScroll(icerikKaydirma))
                         .padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     content = icerik,
@@ -148,6 +157,15 @@ internal fun kullanilabilirYukseklik(): Dp {
     val tam = LocalView.current.rootView.height
     if (tam <= 0) return Dp.Infinity
     return with(yogunluk) { (tam - ic.getTop(this) - ic.getBottom(this)).coerceAtLeast(0).toDp() }
+}
+
+/** Klavye açıkken bu yüksekliğin altında sabit düğmelere yer yoktur; düğmeler içerikle birlikte kayar. */
+internal val AlcakSinir = 240.dp
+
+@Composable
+internal fun klavyeAcik(): Boolean {
+    val yogunluk = LocalDensity.current
+    return WindowInsets.ime.getBottom(yogunluk) > WindowInsets.navigationBars.getBottom(yogunluk)
 }
 
 /** Diyalog gövde metni: 18 sp, ortalı. */

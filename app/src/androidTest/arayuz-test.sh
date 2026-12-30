@@ -19,29 +19,32 @@ echo "| Android API | Gezinme | Ekran | Yazı | Sonuç |" > "$ozet"
 echo "|---|---|---|---|---|" >> "$ozet"
 api=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
 
-calistir() { # gezinme boyut yoğunluk yazı ad
+calistir() { # gezinme boyut yoğunluk yazı ad yatay(1/0)
   local kaplama=com.android.internal.systemui.navbar.threebutton
   [ "$1" = hareket ] && kaplama=com.android.internal.systemui.navbar.gestural
   adb shell cmd overlay enable-exclusive --category "$kaplama"
   adb shell wm size "$2"; adb shell wm density "$3"
   adb shell settings put system font_scale "$4"
   sleep 6
-  local etiket="api${api}_$1_$5_yazi$4" dosya
+  local yon=dikey dosya; [ "$6" = 1 ] && yon=yatay
+  local etiket="api${api}_$1_$5_yazi$4_$yon"
   dosya="$CIKTI/$etiket.txt"
-  adb shell am instrument -w -e etiket "$etiket" tr.fmmesai.app.test/androidx.test.runner.AndroidJUnitRunner < /dev/null | tr -d '\r' > "$dosya"
+  adb shell am instrument -w -e etiket "$etiket" -e yatay "$6" tr.fmmesai.app.test/androidx.test.runner.AndroidJUnitRunner < /dev/null | tr -d '\r' > "$dosya"
   if grep -q "^OK (" "$dosya"; then
-    echo "| $api | $1 | $5 | $4 | ✅ $(grep '^OK (' "$dosya") |" >> "$ozet"
+    echo "| $api | $1 | $5 $yon | $4 | ✅ $(grep '^OK (' "$dosya") |" >> "$ozet"
   else
     hata=1
-    echo "| $api | $1 | $5 | $4 | ❌ $(grep -E '^[0-9]+\) ' "$dosya" | sed 's/([^)]*)//' | tr '\n' ' ') |" >> "$ozet"
+    echo "| $api | $1 | $5 $yon | $4 | ❌ $(grep -E '^[0-9]+\) ' "$dosya" | sed 's/([^)]*)//' | tr '\n' ' ') |" >> "$ozet"
     echo "== $etiket"; grep -E -A2 '^[0-9]+\) |^Tests run|crashed|Process' "$dosya"
   fi
 }
 
 for g in 3tus hareket; do
-  calistir $g 720x1280 320 1.0 360x640
-  calistir $g 720x1280 320 1.5 360x640
-  calistir $g 1080x2340 420 1.0 411x891
+  [ "$g" = hareket ] && [ "$api" -lt 29 ] && continue # hareketle gezinme Android 10 ile geldi
+  calistir $g 720x1280 320 1.0 360x640 0
+  calistir $g 720x1280 320 1.5 360x640 0
+  calistir $g 1080x2340 420 1.0 411x891 0
+  calistir $g 1080x2340 420 1.0 411x891 1
 done
 
 adb pull /sdcard/Android/data/tr.fmmesai.app/files/ekran "$CIKTI/" > /dev/null

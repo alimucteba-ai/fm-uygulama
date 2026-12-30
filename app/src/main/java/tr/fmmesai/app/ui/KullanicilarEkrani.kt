@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +51,7 @@ import kotlinx.coroutines.launch
 import tr.fmmesai.app.R
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.ui.bilesen.AlanEtiketi
+import tr.fmmesai.app.ui.bilesen.AlcakSinir
 import tr.fmmesai.app.ui.bilesen.AltEylemCubugu
 import tr.fmmesai.app.ui.bilesen.Bant
 import tr.fmmesai.app.ui.bilesen.BantTuru
@@ -64,6 +68,8 @@ import tr.fmmesai.app.ui.bilesen.FmKart
 import tr.fmmesai.app.ui.bilesen.HatRozeti
 import tr.fmmesai.app.ui.bilesen.IkonButon
 import tr.fmmesai.app.ui.bilesen.RolCipi
+import tr.fmmesai.app.ui.bilesen.klavyeAcik
+import tr.fmmesai.app.ui.bilesen.kullanilabilirYukseklik
 import tr.fmmesai.app.ui.tema.FmTema
 import tr.fmmesai.app.ui.tema.Kose
 import tr.fmmesai.app.ui.tema.Olcu
@@ -383,28 +389,34 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
     val kapsam = rememberCoroutineScope()
     BackHandler(onBack = kapat)
 
+    // Yatayda klavye açıkken sabit çubuklar yazılan alanı örter; üst çubuk gizlenir, düğmeler formun sonuna geçer.
+    val alcak = klavyeAcik() && kullanilabilirYukseklik() < AlcakSinir
+    val dugmeler: @Composable RowScope.() -> Unit = {
+        FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
+        FmButon(
+            "Ekle",
+            onClick = { ekle(sicil, ad.trim(), rol, yerleskeSecimi.takeIf { it != "Otomatik" }) },
+            ikon = R.drawable.ik_ekle,
+            enabled = gecerli,
+            modifier = Modifier.weight(1f),
+        )
+    }
+
     Scaffold(
         topBar = {
-            UstCubuk("Kullanıcı ekle") {
+            if (!alcak) UstCubuk("Kullanıcı ekle") {
                 IkonButon(R.drawable.ik_kapat, "Kapat", kapat)
             }
         },
         bottomBar = {
-            AltEylemCubugu {
-                FmButon("Vazgeç", onClick = kapat, tur = ButonTuru.IKINCIL, modifier = Modifier.weight(1f))
-                FmButon(
-                    "Ekle",
-                    onClick = { ekle(sicil, ad.trim(), rol, yerleskeSecimi.takeIf { it != "Otomatik" }) },
-                    ikon = R.drawable.ik_ekle,
-                    enabled = gecerli,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            if (!alcak) AltEylemCubugu(dugmeler)
         },
     ) { ic ->
         Column(
             Modifier
                 .padding(ic)
+                .consumeWindowInsets(ic)
+                .imePadding()
                 .fillMaxSize()
                 .verticalScroll(kaydirma)
                 .padding(Olcu.EkranKenar),
@@ -499,6 +511,7 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
                     "kişi ilk girişte kendi şifresini belirler.",
                 tur = BantTuru.BILGI,
             )
+            if (alcak) Row(horizontalArrangement = Arrangement.spacedBy(Olcu.Bosluk2), content = dugmeler)
         }
     }
 }

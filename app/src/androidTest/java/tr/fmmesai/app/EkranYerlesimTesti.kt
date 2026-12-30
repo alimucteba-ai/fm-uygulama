@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -20,6 +21,8 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -30,6 +33,7 @@ import androidx.test.uiautomator.UiDevice
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -76,6 +80,7 @@ class EkranYerlesimTesti {
 
     private val enstruman = InstrumentationRegistry.getInstrumentation()
     private val cihaz = UiDevice.getInstance(enstruman)
+    private val yatay = InstrumentationRegistry.getArguments().getString("yatay") == "1"
     private val ornekPersonel = (1..30).map { Personel("9${100 + it}", "DENEME KİŞİ $it", if (it % 2 == 0) "M2" else "M7") }
 
     /** Pencere listesini okumaya izin verir; her atama önbelleği de temizler (kapanan klavye listede kalmasın). */
@@ -85,6 +90,17 @@ class EkranYerlesimTesti {
         otomasyon.serviceInfo = otomasyon.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+    }
+
+    /** etiket "yatay" ayarında ekran gerçekten çevrilir. */
+    @Before
+    fun ekraniCevir() {
+        if (yatay) cihaz.setOrientationLeft() else cihaz.setOrientationNatural()
+        bekle("ekran dönmedi") {
+            rule.waitForIdle()
+            rule.activity.window.decorView.let { it.width > 0 && (it.width > it.height) == yatay }
+        }
+        Thread.sleep(700)
     }
 
     @After
@@ -120,11 +136,16 @@ class EkranYerlesimTesti {
         alan("Ad soyad").performTextInput("DENEME YENİ")
         rule.waitForIdle()
         goruntu("klavye")
-        // Yazılan alan klavyenin ve alt çubuğun üstünde
-        val a = kutu(alan("Ad soyad"))
-        assertTrue("Ad soyad $a, Ekle ${kutu(dugme("Ekle"))}", a.bottom <= kutu(dugme("Ekle")).top)
-        tamGorunur("Vazgeç")
-        sonIcerikCubugunUstunde()
+        // Yazılan alan üst çubuk, alt çubuk ve klavye arasında tam görünür
+        icerikGorunur(alan("Ad soyad"), "Ad soyad")
+        if (yatay) {
+            dugme("Vazgeç").performScrollTo()
+            tamGorunur("Vazgeç")
+            dugme("Ekle").performScrollTo()
+        } else {
+            tamGorunur("Vazgeç")
+            sonIcerikCubugunUstunde()
+        }
         dokun("Ekle")
         assertEquals("9999|DENEME YENİ", eklenen)
     }
@@ -137,8 +158,11 @@ class EkranYerlesimTesti {
         alan("Personel listesinde ara").performTextInput("DENEME")
         rule.waitForIdle()
         goruntu("sonuclar_klavye")
-        tamGorunur("Vazgeç")
-        tamGorunur("Ekle")
+        icerikGorunur(alan("Personel listesinde ara"), "Arama")
+        if (!yatay) {
+            tamGorunur("Vazgeç")
+            tamGorunur("Ekle")
+        }
         rule.onNode(hasText("DENEME KİŞİ 7") and hasClickAction()).performScrollTo()
         dokunDugum(rule.onNode(hasText("DENEME KİŞİ 7") and hasClickAction()), "DENEME KİŞİ 7")
         goruntu("secildi")
@@ -218,6 +242,8 @@ class EkranYerlesimTesti {
         dokunDugum(saat, "saat alanı")
         klavyeBekle()
         goruntu("klavye")
+        icerikGorunur(rule.onAllNodes(hasSetTextAction())[0], "saat alanı")
+        if (yatay) dugme("Tamam").performScrollTo()
         tamGorunur("İptal")
         dokun("Tamam")
         assertEquals("16:30", secilen)
@@ -225,6 +251,7 @@ class EkranYerlesimTesti {
 
     @Test
     fun tarihSecici() {
+        dikeyde() // takvim yatay ekrana sığmıyor (Material bileşeni; eskiden de böyle)
         var secilen: LocalDate? = null
         goster { TarihSecici(LocalDate.of(2026, 8, 31), kapat = {}) { secilen = it } }
         tamGorunur("İptal")
@@ -259,8 +286,31 @@ class EkranYerlesimTesti {
 
     // ---------------------------------------------------------------- Formlu ekranlar
 
+    /** Klavye açıkken saat seçiciye dokunma: klavye kapanır, diyalog tam boy açılır. */
+    @Test
+    fun fmGirisi_klavyedenSaatSecici() {
+        dikeyde()
+        val vm = vm()
+        rule.runOnUiThread { vm.yeniKayitBaslat(ornekPersonel[0]) }
+        goster { FmGirisEkrani(vm, geri = {}, bitti = {}) }
+        val aciklama = rule.onNode(hasSetTextAction())
+        aciklama.performScrollTo()
+        dokunDugum(aciklama, "açıklama", tamOlmali = false)
+        klavyeBekle()
+        dugme("BAŞLANGIÇ").performScrollTo()
+        dokunDugum(dugme("BAŞLANGIÇ"), "Başlangıç", tamOlmali = false)
+        Thread.sleep(1500)
+        goruntu("saat")
+        val ust = kullanilabilirAlan().top
+        val iptal = tamGorunur("İptal")
+        val dp = (iptal.top - ust) / rule.activity.resources.displayMetrics.density
+        assertTrue("saat diyaloğu ezilmiş: düğme üstü $dp dp", dp > 300)
+        dokun("Tamam")
+    }
+
     @Test
     fun fmGirisi_klavyeAcikKapali() {
+        dikeyde()
         val vm = vm()
         rule.runOnUiThread { vm.yeniKayitBaslat(ornekPersonel[0]) }
         goster { FmGirisEkrani(vm, geri = {}, bitti = {}) }
@@ -275,6 +325,7 @@ class EkranYerlesimTesti {
 
     @Test
     fun yeniSifre_klavyeAcik() {
+        dikeyde()
         val vm = vm()
         goster { YeniSifreEkrani(vm, "9999", "DENEME KİŞİ") }
         sifreEkrani("Şifreyi kaydet ve devam et")
@@ -282,6 +333,7 @@ class EkranYerlesimTesti {
 
     @Test
     fun sifreDegistir_klavyeAcik() {
+        dikeyde()
         val vm = vm()
         goster { SifreDegistirEkrani(vm, "9999", geri = {}) }
         sifreEkrani("Şifreyi değiştir")
@@ -337,11 +389,23 @@ class EkranYerlesimTesti {
 
     /** Sistem çubukları ve klavye dışında kalan ekran alanı. */
     private fun kullanilabilirAlan(): Rect {
-        val m = rule.activity.windowManager.currentWindowMetrics
-        val c = m.windowInsets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars())
-        val alan = Rect(m.bounds.left + c.left, m.bounds.top + c.top, m.bounds.right - c.right, m.bounds.bottom - c.bottom)
+        val pencere = rule.activity.window.decorView // kenardan kenara: tüm ekran
+        val c = ViewCompat.getRootWindowInsets(pencere)!!.getInsets(WindowInsetsCompat.Type.systemBars())
+        val alan = Rect(c.left, c.top, pencere.width - c.right, pencere.height - c.bottom)
         klavyeKutusu()?.let { alan.bottom = minOf(alan.bottom, it.top) }
         return alan
+    }
+
+    private fun dikeyde() = assumeTrue("yalnız dikey", !yatay)
+
+    /** Kaydırılan alandaki öğe, kaydırma kabıyla kırpılmadan ve sistem alanlarının dışında görünür. */
+    private fun icerikGorunur(d: SemanticsNodeInteraction, metin: String) {
+        val r = kutu(d)
+        val k = d.fetchSemanticsNode().layoutInfo.coordinates
+        val gorunen = rule.runOnUiThread<Float> { k.boundsInWindow().height }
+        val alan = Rect(kullanilabilirAlan()).apply { inset(-2, -2) }
+        assertTrue("'$metin' $r alanın $alan dışında", alan.contains(r))
+        assertTrue("'$metin' kırpılmış: $gorunen / ${r.height()} px", gorunen >= r.height() * 0.95f)
     }
 
     private fun tamGorunur(metin: String) = tamGorunurDugum(dugme(metin), metin)
