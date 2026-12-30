@@ -56,6 +56,16 @@ class QaBagimsizTesti {
         o.serviceInfo = o.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
     }
 
+    /** Ekranı gerçekten yatay çevirir ve sonucu ölçer (ilk çalışmada ayarla çevirme etkisiz kaldı). */
+    @Before
+    fun yatayCevir() {
+        cihaz.setOrientationLeft()
+        Thread.sleep(2500)
+        rule.waitForIdle()
+        val v = rule.activity.window.decorView
+        yaz("yön | ${if (v.width > v.height) "YATAY" else "DİKEY!"} ${v.width}x${v.height}")
+    }
+
     private fun yaz(s: String) { File(dizin, "olcum.txt").appendText("${ad.methodName} | $s\n") }
     private fun dene(ne: String, b: () -> Unit) {
         try { b() } catch (e: Throwable) { yaz("$ne | İSTİSNA ${e.javaClass.simpleName}: ${e.message?.lineSequence()?.first()?.take(160)}") }

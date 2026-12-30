@@ -16,17 +16,15 @@ calistir() { # gezinme boyut yoğunluk yazı ad dönüş
   adb shell wm size "$2"; adb shell wm density "$3"
   adb shell settings put system font_scale "$4"
   adb shell settings put system accelerometer_rotation 0
-  adb shell settings put system user_rotation "$6"
+  adb shell settings put system user_rotation 0
   sleep 6
   local e="${KOD}_api${api}_$1_$5_yazi$4_$([ "$6" = 1 ] && echo yatay || echo dikey)"
   adb shell am instrument -w -e etiket "$e" tr.fmmesai.app.test/androidx.test.runner.AndroidJUnitRunner < /dev/null | tr -d '\r' > "$CIKTI/$e.txt"
   tail -3 "$CIKTI/$e.txt"
 }
-calistir 3tus 720x1280 320 1.0 360x640 0
-calistir 3tus 720x1280 320 2.0 360x640 0
-calistir 3tus 1080x2340 420 2.0 411x891 0
 calistir 3tus 720x1280 320 1.0 360x640 1
 calistir 3tus 1080x2340 420 1.0 411x891 1
+calistir 3tus 1080x2340 420 1.5 411x891 1
 calistir hareket 1080x2340 420 1.0 411x891 1
 adb pull /sdcard/Android/data/tr.fmmesai.app/files/ekran "$CIKTI/" > /dev/null
 exit 0

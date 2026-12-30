@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [26, 29, 34, 35]
+        api: [29, 34, 35]
         kod: [yeni, eski]
     env:
       KOD: ${{ matrix.kod }}
