@@ -1,0 +1,42 @@
+name: Güncelleme testi (yayınlanmış APK'lar)
+
+# Eski sürümde bekleyen kayıt varken üstüne yeni sürüm kurulur. Yayınlamaz, secret kullanmaz, veri uydurmadır.
+on:
+  push:
+    branches: ["test/guncelleme"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guncelleme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Yayınlanmış APK'ları indir
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for t in $(gh release list -R "$GITHUB_REPOSITORY" -L 50 --json tagName -q '.[].tagName'); do
+            gh release download "$t" -R "$GITHUB_REPOSITORY" -p fm-mesai.apk -O "$t.apk"
+          done
+          ls -l *.apk
+      - name: KVM erişimini aç
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash .github/test/guncelleme.sh
