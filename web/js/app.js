@@ -134,6 +134,8 @@ function ekranGiris(mesaj) {
     h("p", { class: "not" }, "Kullanıcı adınız sicil numaranızdır."),
     alan("Kullanıcı adı (sicil no)", ad, "kullanici", "kadi"),
     sifreKutu, hataKutu, btn,
+    // Herkese aynı sabit not: kullanıcı adına bakılmaz, hesabın var olup olmadığı belli edilmez.
+    bant("bilgi", "Personel girişi telefondaki uygulamadan, davetle yapılır."),
     h("p", { class: "not" }, "Bu cihazda şifre veya kişisel veri saklanmaz; sekmeyi kapatınca oturum kapanır."),
     h("p", { class: "not rakam" }, "Web sürümü ", SURUM));
   btn.type = "submit";
