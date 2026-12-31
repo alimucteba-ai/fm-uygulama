@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
@@ -95,10 +96,13 @@ fun DavetAcEkrani(vm: AnaViewModel, mesaj: String?) {
         // null: kullanıcı vazgeçti veya kamera izni vermedi
         sonuc.contents?.let { vm.davetAlindi(it, "Bu kare kod FM Mesai daveti değil.") }
     }
+    val kameraVar = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     DavetAcIcerik(
         davetVar = davet != null,
+        kameraVar = kameraVar,
         mesaj = mesaj,
         isleniyor = isleniyor,
+        // Kamera izni yalnız burada, okuyucu açılınca istenir.
         okut = {
             okuyucu.launch(
                 ScanOptions()
@@ -125,6 +129,7 @@ internal fun DavetAcIcerik(
     yapistir: () -> Unit,
     ac: (String, String) -> Unit,
     geri: () -> Unit,
+    kameraVar: Boolean = true,
 ) {
     var sicil by rememberSaveable { mutableStateOf("") }
     var sifre by remember { mutableStateOf("") }
@@ -154,7 +159,7 @@ internal fun DavetAcIcerik(
                     style = MaterialTheme.typography.bodyLarge,
                 )
             }
-            FmButon(
+            if (kameraVar) FmButon(
                 "Kare kodu okut", onClick = okut, ikon = R.drawable.ik_kare_kod, enabled = !isleniyor,
                 tur = if (davetVar) ButonTuru.IKINCIL else ButonTuru.ANA,
             )
@@ -240,8 +245,8 @@ internal fun DavetGosterIcerik(davet: DavetGosterimi, paylas: () -> Unit, kapat:
             Bant("Bu ekran kapanınca davet yeniden gösterilemez; gerekirse \"Yeni davet\" verirsiniz.", tur = BantTuru.BILGI)
             FmButon("Tamam", onClick = kapat, ikon = R.drawable.ik_onay)
             Bant(
-                "Kişi yanınızda değilse mesajla gönderebilirsiniz. Mesaj, gönderdiğiniz uygulamada kalır ve ele geçiren biri kişinin " +
-                    "mesailerini görebilir; kişiden girişten sonra silmesini isteyin.",
+                "Kişi yanınızda değilse mesajla gönderebilirsiniz. Yalnız ilgili kişiye gönderin, grupta paylaşmayın. Mesaj, gönderdiğiniz " +
+                    "uygulamada kalır ve ele geçiren biri kişinin mesailerini görebilir; kişiden girişten sonra silmesini isteyin.",
                 tur = BantTuru.UYARI,
             )
             FmButon("Mesajla paylaş", onClick = paylas, ikon = R.drawable.ik_paylas, tur = ButonTuru.IKINCIL)
