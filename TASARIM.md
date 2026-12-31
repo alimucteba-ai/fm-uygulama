@@ -260,3 +260,72 @@ Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM d
 - Düzenli grup, seçili yerleşkede (M2 / M7 / Tümü) görünen **aktif listedeki** kişilerden oluşur. "Listede yok" kişiler satır olarak görünür, ortalamaya girmez. Böylece M2 veya M7 seçiliyken yönetici ile o hattın amiri aynı ortalamayı görür.
 - Yıllık CSV: sütunlar ve sıra aynı; `Ortalamaya_Fark_Saat` düzenli ortalamaya göredir, düzenli olmayanda **boş** bırakılır. PC çıktısı (`fm_cek.py --yil`) aynı kurala geçer.
 - Yönetici aylık raporu (düzenleme/silme, CSV; ortalama yok) aynen kalır.
+
+## 12. Yalnız kendini gören personel (`calisan`) — kullanıcı isteği, 2026-12-31
+
+### 12.1 Roller ve ekran adları
+| Rol değeri | Ekran adı | Hesabın yeri | Yetki |
+|---|---|---|---|
+| `yonetici` | Yönetici | `fm-ayar/kullanicilar.json` | değişmez |
+| `personel` | Vardiya amiri (FM girer) | `fm-ayar/kullanicilar.json` | değişmez (§9.2, §11) + talepler |
+| `calisan` | Personel (yalnız kendini görür) | **`fm-hesap/hesaplar.json`** | yalnız kendi FM'leri (salt okunur), talep gönderme, şifre değiştirme |
+
+**Gizlilik kararı (kullanıcı, 2026-12-31): gerçek ayrım.** `calisan` cihazına K, `fm-veri`/`fm-ayar` token'ı, personel listesi veya başkasının verisi **hiç inmez**. İlk şifre = sicil (§3 kuralı ve kabul edilen riski aynen).
+
+### 12.2 Depolar ve anahtarlar
+| Depo | Görünürlük | İçerik | Yazan |
+|---|---|---|---|
+| `fm-hesap` | herkese açık, tek commit'lik geçmiş (§3.5) | `hesaplar.json`, `README.md` | yönetici, `calisan` (yalnız kendi şifresi) |
+| `fm-kisisel` | **özel** | `k/<pid>/profil.json`, `k/<pid>/<YYYY>.json`, `t/<pid>/<YYYY-MM>/<talep>.json` | amir/yönetici uygulaması, PC script'i, `calisan` (yalnız `t/`) |
+
+- **Kişisel PAT** (ayrı, fine-grained): yalnız `fm-hesap` + `fm-kisisel`, Contents: Read and write. Mevcut PAT değişmez.
+- `Kp`: kişi başına 32 bayt rastgele. `pid`: kişi başına 16 bayt rastgele (hex, 32 karakter). İkisi de K'dan **türetilmez**; `anahtar-yenile` sonrası da geçerli kalır. Şifre sıfırlamada korunur.
+- `erisim.enc` içeriğine (K ile şifreli) isteğe bağlı alan eklenir: `"kisisel":{"token":"…","kisisel_repo":"<sahip>/fm-kisisel","hesap_repo":"<sahip>/fm-hesap"}`. Eski sürümler bilinmeyen alanı yok sayar. Alan yoksa **kişisel depo kurulmamıştır**: hiçbir mevcut akış değişmez, `calisan` eklemek kapalıdır ("Kişisel depo kurulmadı").
+- **Neden ayrı hesap dosyası:** ≤1.0.11 ve web, `kullanicilar.json`'daki bir kaydın şifresini sıfırlarken içine K yazar ve bilmediği rolü amir sayar. `calisan` kaydı orada olsaydı eski bir yönetici cihazı K'yı personele verebilirdi. Ayrı depo ayrıca kişisel PAT'nin amir/yönetici hesaplarına yazmasını engeller.
+- Aynı sicil iki dosyada da varsa `kullanicilar.json` geçerlidir.
+
+### 12.3 `hesaplar.json`
+`{"surum":1,"hesaplar":[{h, salt, iter, iv, ct, gecici, son_gecerlilik, erisim_iv, erisim, meta_iv, meta, guncelleme}]}` (h'ye göre sıralı)
+- `h` = hex HMAC-SHA256(anahtar = BIBER'in UTF-8 baytları, `"fm-hesap:" + kullanici_adi_normal`). Biber olmadan sicil denenerek bulunamaz.
+- `ct` = AES-GCM(şifre anahtarı §3.2 — kalıcı veya geçici —, `{"kullanici","Kp"}`), AAD `fm-hesap|ct|<h>`.
+- `erisim` = AES-GCM(Kp, `{"token","kisisel_repo","hesap_repo","pid","ad"}`), AAD `fm-hesap|erisim|<h>`.
+- `meta` = AES-GCM(K, `{"kullanici","ad","rol":"calisan","Kp","pid","yerleske"?}`), AAD `fm-hesap|meta|<h>`.
+- AAD UTF-8'dir; IV, etiket ve Base64 kuralları §3.2 ile aynı. Commit mesajlarında sicil **yazılmaz** (`hesap: ekle` / `sifre` / `sifirla` / `sil` / `yerleske` / `token`).
+
+### 12.4 `fm-kisisel` dosyaları
+Zarf: `{"surum":1,"iv":"…","ct":"…"}`; ct = AES-GCM(Kp, düz metin), AAD `fm-kisisel|<depodaki yol>` (dosya başka kişiye, yıla veya talebe taşınırsa açılmaz). Düz metin JSON'dur ve UTF-8 boyu 2048'in katı olacak şekilde sonuna **boşluk** eklenir (boy sızmasın).
+- `k/<pid>/<YYYY>.json`: `{"surum":1,"yil":2026,"guncelleme":"…","kayitlar":[{"id","yerleske","tarih","baslangic","bitis","ertesi_gun","sure_dk","telafi_turu","aciklama","giren_ad"}]}`. Yalnız o kişinin, `silindi` olmayan kayıtları; aynı `id` birden çoksa `guncelleme_zamani` en yeni olan; tarih, başlangıç, id sıralı. FM yoksa da dosya boş listeyle yazılır.
+- `k/<pid>/profil.json`: `{"surum":1,"sicil","ad","yerleske","guncelleme","sorumlular":[{"id","ad","rol"}]}`. Sorumlular: kişinin hattına FM girebilen, ilk girişini yapmış amirler + yöneticiler. `id` = hex HMAC-SHA256(K, `"fm-sorumlu:" + kullanici_adi_normal`) ilk 32 karakter (sicil verilmez).
+- `t/<pid>/<YYYY-MM>/<talep>.json`: `{"surum":1,"talepler":[…]}`; ay = FM ayı. Düzeltmede dosya adı `d-<kayit_id>`, hatırlatmada `h-<uuid4>`.
+
+### 12.5 Eşitleme (amir/yönetici → kişisel dosyalar)
+- Ne zaman: açılışta, yenilemede, kuyruktan kayıt gönderildikten sonra ve `calisan` ekleme/değiştirme sonrası. Ayrıca PC: `fm_kisisel.py yayimla`.
+- Kapsam: her `calisan` için içinde bulunulan ve önceki yıl + profil. Web, eski sürüm ve `zhr093_yukle` ile girilenler de böylece tamamlanır.
+- Yöntem: (1) `fm-kisisel` ref'i okunur, (2) **sonra** `fm-veri` ve hesaplar okunur, (3) dosyalar hesaplanır; depodaki çözülüp `guncelleme` dışında aynıysa yazılmaz, çözülemiyorsa (bozulmuş) yeniden yazılır, (4) değişenlerin tümü tek commit (ebeveyn = 1. adımdaki commit), zorlamasız ref güncellemesi. Ref değişmişse baştan (en çok 4 kez). Bu sıra eski verinin yeninin üstüne yazılmasını önler.
+- Gönderilmemiş kuyruk kayıtları yayımlanmaz. Çevrimdışıyken yayım yapılmaz.
+
+### 12.6 Talepler
+- Türler: **düzeltme** (`kayit_id`, önerilen saatler, açıklama) ve **hatırlatma** (tarih, saatler, not, seçilen sorumlu).
+- Alanlar: `id, tur, durum, kayit_id?, tarih, baslangic, bitis, eski_baslangic?, eski_bitis?, aciklama, sorumlu_id?, sorumlu_ad?, olusturma, karar_zamani?, karar_veren?, gerekce?`.
+- Durum: `acik` → `geri` (personel) / `kabul` / `ret` (gerekçe zorunlu). Kapanan talep değişmez. Aynı dosyada en çok bir açık talep; aynı gün ve kesişen saatte ikinci açık hatırlatma reddedilir. Kapanmış düzeltmeden sonra yeni talep aynı dosyaya eklenir.
+- **Ay kuralı:** FM tarihinin ayı = bugünün ayı (Europe/Istanbul) ve tarih bugünden ileri değil. Tarih, FM'nin **başladığı** gündür. Ekranda ve gönderme katmanında denetlenir.
+- Yazma `sha` ile; çakışmada yeniden okunur ve geçiş taze durumda yeniden denetlenir.
+- **Kime gider:** düzeltme, kaydı giren amire; hatırlatma, seçilen kişiye. Yönetici hepsini görür. Kaydı giren uygulama kullanıcısı değilse (ör. `sap-zhr093`) yalnız yönetici görür.
+- **Kabul kaydı değiştirmez:** FM ekranı önerilen saatlerle açılır; amir kaydeder, mevcut kurallar (hat, sahiplik, çakışma, süre) geçerlidir. Kayıt `fm-veri`'ye ulaşınca talep `kabul` olur; çevrimdışıysa karar cihazda bekler.
+- Silinmiş kayda talep: personelde "Kayıt silinmiş", amirde yalnız ret.
+- `calisan` yalnız çevrimiçi talep gönderir (kuyruk yok). Anlık bildirim yok; açılışta/yenilemede sayı rozeti.
+
+### 12.7 `calisan` ekranları
+Bu ay (liste; düzeltme iste; "Mesaim listede yok"), Yıllık (kendi ayları: adet + saat; ortalama ve kıyas yok), Taleplerim (durum, gerekçe, geri çek), Ayarlar (şifre değiştir, güncelleme, çıkış). FM girişi, personel listesi, CSV, Kullanıcılar, Raporlar **yok**.
+
+### 12.8 Rol değişimi ve silme
+- `calisan` ↔ `personel`/`yonetici`: anahtarlar farklı olduğundan yeni hesap geçici şifreyle (sicil, 7 gün) açılır, eskisi kapanır. Önce yeni hesap yazılır, sonra eskisi silinir; yarıda kalırsa yeniden denenebilir.
+- Amirlikten `calisan`'a inen kişinin eski cihazında K kalmış olabilir; uygulama oturumu ve veriyi siler, tam iptal için PC'den `anahtar-yenile` gerekir (§3.4 uyarısı).
+- Hesap silinince `k/<pid>` ve `t/<pid>` da silinir (şifreli hâli depo geçmişinde kalır).
+
+### 12.9 Bilinen kalan riskler
+- Kişisel PAT her `calisan` cihazında aynıdır: teknik bilgisi olan biri başkasının dosyasını **okuyamaz**, ama silebilir, bozabilir ya da eski şifreli hâline döndürebilir. Eşitleme, kişisel FM dosyalarını onarır; talepler ve `calisan` hesapları PC yedeğinden döner. `fm-veri` ve amir hesapları etkilenmez.
+- Şifreli dosyaların sayısı ve değişme zamanı bu token'la görülebilir; kime ait oldukları görülmez.
+- İlk şifre sicil olduğundan §3'teki "başkası önce girebilir" riski sürer (kullanıcı kabul etti).
+- Ay kuralı cihaz saatine dayanır; amir kararı olmadan kayıt değişmediğinden etkisi sınırlıdır.
+- Web'de `calisan` girişi yoktur.
