@@ -141,6 +141,18 @@ class KisiselDepo(
 
     private suspend fun kisiler(o: Oturum): List<HesapMeta> = hesaplar.oku(o)?.metalar.orEmpty()
 
+    /** Depodaki bütün yollar. Depoya erişilemiyorsa (silinmiş, yetkisiz) boş liste değil hata. */
+    suspend fun dosyalar(): Set<String> = agac(oturum() ?: throw IslemHatasi("Oturum açık değil.")).keys
+
+    private suspend fun agac(o: Oturum): Map<String, String> =
+        github.agacListele(o.kisisel!!.token, o.kisisel.kisiselRepo).associate { it.yol to it.sha }
+            .ifEmpty { throw HttpHatasi(404, "Kişisel depo okunamadı (404)") } // README hep vardır
+
+    /** Açık klasörler: her hesap ve yeni daveti yarıda kaldığı için hâlâ önceki klasörüyle çalışan telefon (§12.3). */
+    private fun acikKlasorler(metalar: List<HesapMeta>, yollar: Set<String>): List<HesapMeta> = metalar.flatMap { m ->
+        listOf(m) + m.eski.filter { KisiselKurallari.davetYolu(it.pid) in yollar }.map { m.copy(pid = it.pid, kp = it.kp, eski = emptyList()) }
+    }.filter { KisiselKurallari.iptalIsareti(it.pid) !in yollar }
+
     /** Her personelin dosyalarını fm-veri'ye eşitler; yazılan dosya sayısını döner. Ağ hatası çağırana çıkar. */
     suspend fun yayimla(): Int = yayinKilidi.withLock {
         val o = oturum() ?: return 0
@@ -152,7 +164,7 @@ class KisiselDepo(
             val ref = github.anaDalSha(e.token, e.kisiselRepo)
             val hepsi = kisiler(o)
             val agac = github.agacListele(e.token, e.kisiselRepo, ref).associate { it.yol to it.sha }
-            val metalar = hepsi.filter { KisiselKurallari.iptalIsareti(it.pid) !in agac }
+            val metalar = acikKlasorler(hepsi, agac.keys)
             val silinecek = KisiselKurallari.temizlenecekler(agac.keys)
             if (metalar.isEmpty() && silinecek.isEmpty()) return 0
             val kl = ayar.tazeOku(ayarRepo(o), "kullanicilar.json", o.token) ?: throw IslemHatasi("Kullanıcı listesi bulunamadı.")
@@ -251,7 +263,7 @@ class KisiselDepo(
 
     suspend fun davetDurumlari(metalar: List<HesapMeta>): DavetDurumlari {
         val o = oturum() ?: return DavetDurumlari(emptyMap(), emptySet())
-        val agac = github.agacListele(o.kisisel!!.token, o.kisisel.kisiselRepo).associate { it.yol to it.sha }
+        val agac = agac(o)
         val durumlar = paralel(metalar) { m ->
             val yol = KisiselKurallari.davetYolu(m.pid)
             m.pid to agac[yol]?.let { KisiselKurallari.davetOku(FmKripto.b64Coz(m.kp), yol, blob(o, it)) }
@@ -267,10 +279,11 @@ class KisiselDepo(
         val o = oturum() ?: return emptyList()
         val e = o.kisisel!!
         val k = FmKripto.b64Coz(o.k)
-        val kisiler = kisiler(o).associateBy { it.pid }
+        val tumDosyalar = github.agacListele(e.token, e.kisiselRepo)
+        val kisiler = acikKlasorler(kisiler(o), tumDosyalar.mapTo(HashSet()) { it.yol }).associateBy { it.pid }
         val buAy = YearMonth.from(bugun())
         val aylar = (0L..2L).map { buAy.minusMonths(it).toString() }
-        val dosyalar = github.agacListele(e.token, e.kisiselRepo).filter {
+        val dosyalar = tumDosyalar.filter {
             val p = it.yol.split('/')
             p.size == 4 && p[0] == "t" && p[1] in kisiler && p[2] in aylar
         }
@@ -382,7 +395,10 @@ class KisiselDepo(
             if (kayitlar.kuyruk.value.any { it.kayit.id == b.kayitId }) continue
             try {
                 val kayit = kayitlar.ayKayitlariTaze(b.ay).let { KisiselKurallari.tekille(it) }.firstOrNull { it.id == b.kayitId }
-                val m = kisiler(o).firstOrNull { m -> m.pid == b.pid || m.eski.any { it.pid == b.pid } }
+                val hepsi = kisiler(o)
+                val m = hepsi.firstOrNull { it.pid == b.pid }
+                    ?: acikKlasorler(hepsi, dosyalar()).firstOrNull { it.pid == b.pid }
+                    ?: hepsi.firstOrNull { m -> m.eski.any { it.pid == b.pid } } // talep yeni klasöre taşınmış
                 val k = karar(b, kayit, o)
                 when {
                     k == KabulKarari.DEGISMIS -> uyarilar += "Kayıt başka bir cihazda değişmiş; talep açık bırakıldı."
@@ -498,10 +514,18 @@ class CalisanDepo(
         }
     }
 
+    /** Hesap kapatılmış ya da yeni davet verilmişse klasöre yazılan talep kimseye ulaşmaz. */
+    private suspend fun kapandiysaDur(e: Erisim) {
+        if (github.dosyaOku(e.token, e.repo, KisiselKurallari.iptalIsareti(e.pid)) != null) {
+            throw IslemHatasi("Bu telefondaki hesabınız kapatıldı; talep gönderilmedi. Yöneticinizden yeni davet isteyin.")
+        }
+    }
+
     /** Kurallar taze veriyle burada da denetlenir (ekran denetimi atlansa bile, §12.6). */
     suspend fun gonder(t: Talep) = agIletisiyle {
         val e = erisim()
         TalepKurallari.ayHatasi(t.tarih, bugun())?.let { throw IslemHatasi(it) }
+        kapandiysaDur(e)
         val yilYolu = KisiselKurallari.yilYolu(e.pid, t.tarih.take(4).toInt())
         val listem = github.dosyaOku(e.token, e.repo, yilYolu)?.let { KisiselKurallari.yilOku(e.kp, yilYolu, it.icerik) }?.kayitlar.orEmpty()
         val kayit = if (t.duzeltme) listem.firstOrNull { it.id == t.kayitId } else null
@@ -510,6 +534,7 @@ class CalisanDepo(
             ?.let { throw IslemHatasi(it) }
         val gonderilecek = t.copy(eskiBaslangic = kayit?.baslangic, eskiBitis = kayit?.bitis)
         talepYaz(github, e.token, e.repo, TalepKurallari.yol(e.pid, t), e.kp) { TalepKurallari.ekle(it, gonderilecek) }
+        kapandiysaDur(e) // yazarken kapatıldıysa da "gönderildi" denmez
     }
 
     suspend fun geriCek(t: Talep) = agIletisiyle {

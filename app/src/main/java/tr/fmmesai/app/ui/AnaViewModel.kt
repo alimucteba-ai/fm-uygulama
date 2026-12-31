@@ -266,7 +266,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             when (s) {
                 is BaslangicSonucu.Hazir -> {
                     hazirla(s.oturum)
-                    if (s.cevrimdisi) mesaj("İnternet yok – çevrimdışı çalışılıyor")
+                    if (s.cevrimdisi) mesaj(s.uyari ?: "İnternet yok – çevrimdışı çalışılıyor")
                 }
                 is BaslangicSonucu.GirisGerekli -> _durum.value = UygulamaDurumu.Giris(s.mesaj)
             }
@@ -291,7 +291,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _durum.value = UygulamaDurumu.Hazir(o)
         sonTazeleme = System.currentTimeMillis()
         if (o.calisan) {
-            calisanYenile()
+            calisanYenile(denetle = false)
             return
         }
         _personel.value = Yukleme(depo.onbellektenPersonelListesi())
@@ -354,7 +354,6 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                 val c = oy.davetAc(davet, sicil, ilkSifre)
                 if (_durum.value !is UygulamaDurumu.DavetAc) return@launch // bu sırada vazgeçildi
                 geciciCozum = c
-                _gelenDavet.value = null
                 _sifreHatasi.value = null
                 _durum.value = UygulamaDurumu.SifreBelirle(c.kullanici, c.ad, davetle = true)
             } catch (e: GirisHatasi) {
@@ -390,6 +389,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val o = oy.yeniSifreBelirle(c, yeni)
                 geciciCozum = null
+                _gelenDavet.value = null
                 depo.yenidenYukle()
                 hazirla(o)
                 mesaj("Yeni şifreniz kaydedildi")
@@ -403,8 +403,14 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Şifre belirlemeden vazgeçme. Davetle gelindiyse davet ekranına dönülür (yeniden okutmak gerekmesin). */
     fun geciciGirisIptal() {
         geciciCozum = null
+        if ((_durum.value as? UygulamaDurumu.SifreBelirle)?.davetle == true) {
+            _sifreHatasi.value = null
+            _durum.value = UygulamaDurumu.DavetAc(null)
+            return
+        }
         _gelenDavet.value = null
         _sifreHatasi.value = null
         _durum.value = UygulamaDurumu.Giris(null)
@@ -453,6 +459,9 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _yillik.value = Yukleme(emptyList())
         kap.kisisel.sifirla()
         _verilenDavet.value = null
+        _gelenDavet.value = null
+        _kullanicilar.value = Yukleme(emptyList())
+        _kullaniciBilgi.value = null
         _benimProfil.value = Yukleme(null)
         _benimYillar.value = Yukleme(emptyMap())
         _taleplerim.value = Yukleme(emptyList())
@@ -1031,10 +1040,19 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ yalnız kendini gören personel (TASARIM §12.7)
 
-    fun calisanYenile() {
+    /** denetle: hesap bu arada kapatıldıysa (yeni davet, silme) oturum kapanır; açılışta zaten denetlenmiştir. */
+    fun calisanYenile(denetle: Boolean = true) {
         if (oturum?.calisan != true) return
         calisanIs?.cancel()
         calisanIs = oturumIsi {
+            if (denetle) {
+                oy.calisanDenetle()?.let {
+                    cikis()
+                    _durum.value = UygulamaDurumu.Giris(it)
+                    return@oturumIsi
+                }
+                oturumuTazele()
+            }
             _benimYillar.value = _benimYillar.value.copy(yukleniyor = true, hata = null)
             _taleplerim.value = _taleplerim.value.copy(yukleniyor = true, hata = null)
             try {

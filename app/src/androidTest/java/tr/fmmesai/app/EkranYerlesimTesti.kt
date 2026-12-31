@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import java.io.File
 import java.time.LocalDate
@@ -114,6 +115,15 @@ class EkranYerlesimTesti {
         otomasyon.serviceInfo = otomasyon.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+    }
+
+    /** Emülatörün kendi ana ekranı donarsa çıkan pencere dokunuşları kapatır. FM Mesai'nin kendi penceresi kapatılmaz (test düşsün). */
+    @Before
+    fun yabanciPencereyiKapat() {
+        val p = cihaz.findObject(By.textContains("isn't responding")) ?: return
+        if ("FM Mesai" in p.text.orEmpty()) return
+        cihaz.findObject(By.text("Close app"))?.click()
+        cihaz.waitForIdle()
     }
 
     /** etiket "yatay" ayarında ekran gerçekten çevrilir. */
@@ -454,6 +464,20 @@ class EkranYerlesimTesti {
         assertEquals("TP", olay)
     }
 
+    @Test
+    fun davetGoster_geriTusuSorar() {
+        var olay = ""
+        goster { DavetGosterIcerik(ornekDavet, paylas = {}, kapat = { olay += "T" }) }
+        cihaz.pressBack()
+        rule.waitForIdle()
+        dokun("Davette kal")
+        assertEquals("", olay)
+        cihaz.pressBack()
+        rule.waitForIdle()
+        dokun("Daveti kapat")
+        assertEquals("T", olay)
+    }
+
     /** Giriş ekranından davet ekranına geçilir, geri tuşuyla dönülür; ekran görüntüsü kapalıdır. */
     @Test
     fun giris_davetimVar() {
@@ -651,6 +675,7 @@ class EkranYerlesimTesti {
 
     /** Ekran koordinatına gerçek dokunuş; düğme sistem çubuğunun altındaysa uygulamaya ulaşmaz. */
     private fun dokunDugum(d: SemanticsNodeInteraction, metin: String, tamOlmali: Boolean = true) {
+        yabanciPencereyiKapat()
         val r = if (tamOlmali) tamGorunurDugum(d, metin) else kutu(d).apply { assertTrue(intersect(kullanilabilirAlan())) }
         cihaz.click(r.centerX(), r.centerY())
         cihaz.waitForIdle()

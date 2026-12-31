@@ -84,12 +84,24 @@ class KullaniciYonetimi(
         } catch (e: HttpHatasi) {
             personelUyarisi = "Personel hesapları gösterilemiyor: ${e.message}"
             return emptyList()
+        } catch (e: IOException) {
+            personelUyarisi = "Personel hesapları gösterilemiyor: bağlantı kurulamadı."
+            return emptyList()
+        } catch (e: IllegalArgumentException) {
+            personelUyarisi = "Personel hesapları gösterilemiyor: sunucudan beklenmeyen yanıt geldi."
+            return emptyList()
         }
         if (l.okunamayan > 0) personelUyarisi = "${l.okunamayan} personel hesabı okunamadı; PC'den onarılmalı."
         val d = try {
             kisisel.davetDurumlari(l.metalar)
         } catch (e: HttpHatasi) {
             personelUyarisi = "Davet durumları okunamadı: ${e.message}"
+            null
+        } catch (e: IOException) {
+            personelUyarisi = "Davet durumları okunamadı: bağlantı kurulamadı."
+            null
+        } catch (e: IllegalArgumentException) {
+            personelUyarisi = "Davet durumları okunamadı: sunucudan beklenmeyen yanıt geldi."
             null
         }
         return AyarKurallari.calisanSatirlari(l.metalar, d, simdi)
@@ -120,7 +132,17 @@ class KullaniciYonetimi(
         val kp = FmKripto.b64(HesapKripto.yeniKp())
         val pid = HesapKripto.yeniPid()
         var meta: HesapMeta? = null
+        // Kişisel depo yazılamayacaksa (bağlantı, yetki) hiçbir şey değişmeden durulur.
+        val dosyalar = try {
+            kisisel.dosyalar()
+        } catch (ex: IOException) {
+            throw IslemHatasi("Davet hazırlanamadı: İnternet bağlantısı yok. Hiçbir şey değişmedi.")
+        } catch (ex: HttpHatasi) {
+            throw IslemHatasi("Davet hazırlanamadı: ${ex.message}. Hiçbir şey değişmedi.")
+        }
         hesaplar.guncelle(o, if (kosul == Hesap.VAR) "hesap: davet" else "hesap: ekle") { l ->
+            // Yazma işlenmiş, yanıtı kaybolmuş ve istek yeniden gönderilmişse kayıt zaten listededir.
+            l.firstOrNull { it.pid == pid }?.let { meta = it; return@guncelle l }
             val eski = l.firstOrNull { ayniKisi(it, kullanici) }
             if (eski != null && kosul == Hesap.YENI) throw IslemHatasi("Bu sicil için kullanıcı zaten var. Listeden \"Yeni davet\" verin.")
             if (eski == null && kosul == Hesap.VAR) throw IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).")
@@ -128,7 +150,11 @@ class KullaniciYonetimi(
                 kullanici, eski?.ad ?: ad.trim(), kp = kp, pid = pid,
                 yerleske = if (eski != null) eski.yerleske else YerleskeKurallari.normal(yerleske),
                 davetSon = FmKripto.zamanMetni(son),
-                eski = eski?.let { listOf(EskiAnahtar(it.pid, it.kp)) + it.eski }.orEmpty().take(ESKI_AZAMI),
+                // Kapatılmışlar çıkar; dosyası olan (çalışan telefon) hiç listeden düşmesin diye öne alınır.
+                eski = eski?.let { listOf(EskiAnahtar(it.pid, it.kp)) + it.eski }.orEmpty()
+                    .filter { KisiselKurallari.iptalIsareti(it.pid) !in dosyalar }
+                    .sortedByDescending { e -> dosyalar.any { KisiselKurallari.kisininDosyasiMi(it, e.pid) } }
+                    .take(ESKI_AZAMI),
             )
             meta = yeni
             l.filterNot { ayniKisi(it, kullanici) } + yeni
@@ -136,9 +162,9 @@ class KullaniciYonetimi(
         try {
             kisisel.davetYaz(meta!!)
         } catch (ex: IOException) {
-            throw IslemHatasi("Davet hazırlanamadı: bağlantı koptu. İşlemi yeniden deneyin.")
+            throw IslemHatasi("Davet hazırlanamadı: bağlantı koptu. Kişinin önceki telefonu kapanmış olabilir; listeden hemen \"Yeni davet\" verin.")
         } catch (ex: HttpHatasi) {
-            throw IslemHatasi("Davet hazırlanamadı: ${ex.message}. İşlemi yeniden deneyin.")
+            throw IslemHatasi("Davet hazırlanamadı: ${ex.message}. Listeden \"Yeni davet\" verin.")
         }
         val ilkSifre = GeciciSifre.uret(kullanici)
         val icerik = DavetIcerigi(pid, kp, e.token, e.kisiselRepo, son.toEpochSecond())
@@ -151,7 +177,12 @@ class KullaniciYonetimi(
         kisiselErisim(o)
         val m = hesaplar.oku(o)?.metalar?.firstOrNull { it.pid == pid } ?: throw IslemHatasi("Kullanıcı bulunamadı (başka biri değiştirmiş olabilir). Listeyi yenileyin.")
         kisisel.kapat(m)
-        hesaplar.guncelle(o, "hesap: sil") { l -> l.filterNot { it.pid == pid } }
+        hesaplar.guncelle(o, "hesap: sil") { l ->
+            if (l.none { it.pid == pid } && l.any { ayniKisi(it, m.kullanici) }) {
+                throw IslemHatasi("Bu kişiye bu sırada yeni davet verilmiş; kişi silinmedi. Listeyi yenileyip yeniden silin.")
+            }
+            l.filterNot { it.pid == pid }
+        }
     }
 
     /** Yetki değişimi iki hesap dosyası arasında: önce yeni hesap açılır, sonra eskisi silinir (§12.8). */
@@ -162,8 +193,17 @@ class KullaniciYonetimi(
         val k = anahtar(o)
         if (satir.calisan) {
             // Yarıda kalmış değişim: ilk girişi yapılmış amir/yönetici kaydı ezilmez (yetki düşmesin), yalnız personel hesabı kapanır.
-            if (amirKaydi(o, m.kullanici)?.gecici == false) {
+            val amir = amirKaydi(o, m.kullanici)
+            if (amir?.gecici == false) {
                 calisanSil(o, satir.kayit.h)
+                val rol = try {
+                    FmKripto.metaCoz(amir, k)?.rol
+                } catch (e: Exception) {
+                    null
+                }
+                if (rol != yeniRol) {
+                    throw IslemHatasi("Personel hesabı kapatıldı. Kişinin amir/yönetici hesabı zaten vardı ve yetkisi değiştirilmedi; gerekiyorsa listeden değiştirin.")
+                }
                 return null
             }
             val geciciSifre = GeciciSifre.uret(m.kullanici)
@@ -206,6 +246,8 @@ class KullaniciYonetimi(
         }
         val personelHesabi = try {
             hesaplar.oku(o)?.metalar.orEmpty().any { ayniKisi(it, kullanici) }
+        } catch (e: IllegalArgumentException) {
+            false
         } catch (e: IslemHatasi) {
             false // personel listesi bozuksa amir eklemek engellenmez
         }

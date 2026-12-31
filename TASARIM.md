@@ -298,7 +298,7 @@ Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM d
 **Yönetici** (Kullanıcı ekle → Personel, veya "Yeni davet"):
 1. Yeni `Kp` + `pid` ile `personel-hesaplari.json` yazılır (öncekiler `eski`'ye).
 2. `fm-kisisel`'de tek commit: `d/<pid>.json` yazılır; eski klasörün talepleri yeni anahtarla yeni klasöre taşınır, eski `k/ t/ d/` silinir, `s/<eski pid>` konur.
-3. İkisi de bitince davet ekranı açılır: **QR** (önerilen: kişi kendi telefonuyla okutur) ve **Paylaş**. Davet metni saklanmaz; ekran kapanınca yeniden gösterilemez, yeni davet üretilir. 2. adım yarıda kalırsa davet gösterilmez, satır "Davet hazırlanamadı" olarak kalır ve kişinin eski telefonu çalışmayı sürdürür; "Yeni davet" kalan taşımayı da (`eski` listesinden) tamamlar.
+3. İkisi de bitince davet ekranı açılır: **QR** (önerilen: kişi kendi telefonuyla okutur) ve **Paylaş**. Davet metni saklanmaz; ekran kapanınca yeniden gösterilemez, yeni davet üretilir. Kişisel depoya hiç erişilemiyorsa 1. adımdan önce durulur, hiçbir şey değişmez. 2. adım yarıda kalırsa davet gösterilmez, satır "Davet hazırlanamadı" olarak kalır ve kişinin eski telefonu çalışmayı sürdürür (yayım ve talepler, `d/` dosyası duran `eski` klasörleri de kapsar); "Yeni davet" kalan taşımayı da (`eski` listesinden) tamamlar.
 
 **`d/<pid>.json`** (§12.4 zarfı, Kp): `{"surum":1,"ad","durum":"bekliyor"|"kullanildi","son_gecerlilik","cihaz"?,"zaman"?,"token"?}`. `token` yalnız kişisel PAT yenilenince PC'nin yazdığı yeni token'dır; uygulama açılışta alır. PC, `eski` listesindeki hâlâ duran `d/` dosyalarına da yazar (yarıda kalan davette eski telefon çalışmayı sürdürsün).
 
@@ -306,9 +306,9 @@ Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM d
 
 **Telefondaki hesap:** Android Keystore ile şifreli kayıt; içinde Kp ayrıca kişinin kendi şifresinden türetilen anahtarla şifrelidir (§3.2, AAD `fm-yerel|<kullanici>`). Çıkıştan sonra aynı telefonda sicil + kendi şifresiyle girilir (çevrimdışı da olur). Şifre değiştirme yereldir. Yeni telefon veya unutulan şifre = yeni davet.
 
-**İptal:** açılışta `d/<pid>` yoksa ve `s/<pid>` varsa uygulama oturumu, hesabı ve verileri siler. İkisi de yoksa (depo sorunu) hiçbir şey silinmez.
+**İptal:** açılışta, yenilemede ve talep gönderirken `d/<pid>` yoksa ve `s/<pid>` varsa uygulama oturumu, hesabı ve verileri siler. İkisi de yoksa (depo sorunu) hiçbir şey silinmez.
 
-**İzler:** davet metni günlüğe, kalıcı ekran durumuna, önbelleğe veya yedeğe yazılmaz (`allowBackup=false`); bağlantı (URL) kullanılmaz. Kullanılınca pano temizlenir. Davet ve davet açma ekranlarında ekran görüntüsü kapalıdır (`FLAG_SECURE`).
+**İzler:** davet metni günlüğe, kalıcı ekran durumuna, önbelleğe veya yedeğe yazılmaz (`allowBackup=false`; `dataExtractionRules` ile telefondan telefona aktarım da kapalı); bağlantı (URL) kullanılmaz. Kullanılınca pano temizlenir. Davet ve davet açma ekranlarında ekran görüntüsü kapalıdır (`FLAG_SECURE`).
 
 ### 12.4 `fm-kisisel` dosyaları
 Zarf: `{"surum":1,"iv":"…","ct":"…"}`; ct = AES-GCM(Kp, düz metin), AAD `fm-kisisel|<depodaki yol>` (dosya başka kişiye, yıla veya talebe taşınırsa açılmaz). Düz metin JSON'dur ve UTF-8 boyu 2048'in katı olacak şekilde sonuna **boşluk** eklenir (boy sızmasın).
@@ -353,10 +353,9 @@ Bu ay (liste; düzeltme iste; "Mesaim listede yok"), Yıllık (kendi ayları: ad
   - **Kullanıcı kararı (31.12.2026):** bu iki sınır (ele geçirilen davette sicil denemesi, davetin mesajlaşma uygulamasında kalması) bilinerek QR da Paylaş da açık tutulur. QR önde durur; Paylaş'ta "yalnız ilgili kişiye gönderin, grupta paylaşmayın" uyarısı vardır; metin yapıştırma yedek yoldur.
 - Kamera izni yalnız "Kare kodu okut"a basılınca istenir; kamerasız cihaza da kurulur (o cihazda yalnız metin yapıştırma görünür).
 - Daveti başkası önce kullanırsa asıl kişi "daha önce kullanılmış" iletisini görür; yönetici yeni davetle öncekini kapatır.
-- Davet `kullanildi` yazıldıktan hemen sonra uygulama kapanırsa hesap telefona yazılmamış olabilir; yeni davet gerekir.
+- Davet `kullanildi` yazıldıktan hemen sonra uygulama sistemce kapatılırsa (geri tuşu yazmayı kesmez) hesap telefona yazılmamış olabilir; yeni davet gerekir.
 - İptal edilen kişinin telefonu internete çıkmadıkça son indirilen listeyi göstermeyi sürdürür.
 - Kişisel PAT'nin süresi yenilenmeden dolarsa bütün personel yeni davet ister; `kisisel-token-yenile` süre dolmadan yapılmalıdır. Telefonlar yeni token'ı eskisiyle okur: eski PAT, herkes uygulamayı bir kez açtıktan sonra silinir. Sızdıysa hemen silinir; o ana kadar açmamış olanlara ve bekleyen davetlere yeni davet gerekir.
-- Yarıda kalan davette yayım yalnız yeni klasöre gider; eski telefondaki liste yeni davet tamamlanana kadar güncellenmez.
 - GitHub istek sınırı (saatte 5000) token başına değil hesap başınadır; personel ve amir istekleri aynı sınırı paylaşır. Personel açılışı yaklaşık 7 istek + talep sayısı; açık uygulama en çok 5 dakikada bir tazeler.
 - `anahtar-yenile` sonrası eski açık hatırlatmalar yalnız yöneticide görünür (sorumlu kimliği K'dan türer).
 - Ay kuralı cihaz saatine dayanır; amir kararı olmadan kayıt değişmediğinden etkisi sınırlıdır.

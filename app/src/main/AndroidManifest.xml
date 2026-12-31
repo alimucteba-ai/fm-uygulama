@@ -11,6 +11,7 @@
     <application
         android:name=".FmApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/aktarim_kurallari"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

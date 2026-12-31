@@ -51,14 +51,17 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import tr.fmmesai.app.R
 import tr.fmmesai.app.ui.bilesen.Bant
 import tr.fmmesai.app.ui.bilesen.BantTuru
 import tr.fmmesai.app.ui.bilesen.ButonTuru
+import tr.fmmesai.app.ui.bilesen.DiyalogMetni
 import tr.fmmesai.app.ui.bilesen.FmAlan
 import tr.fmmesai.app.ui.bilesen.FmButon
+import tr.fmmesai.app.ui.bilesen.FmDiyalog
 import tr.fmmesai.app.ui.bilesen.FmSifreAlani
 import tr.fmmesai.app.ui.tema.Olcu
 
@@ -110,6 +113,11 @@ fun DavetAcEkrani(vm: AnaViewModel, mesaj: String?) {
                     .setPrompt("Yöneticinizin ekranındaki kare kodu çerçeveye alın")
                     .setBeepEnabled(false)
                     .setOrientationLocked(false)
+                    .addExtra(Intents.Scan.SHOW_MISSING_CAMERA_PERMISSION_DIALOG, true)
+                    .addExtra(
+                        Intents.Scan.MISSING_CAMERA_PERMISSION_DIALOG_MESSAGE,
+                        "Kamera izni verilmedi. İzni telefonun ayarlarından açabilir ya da davet mesajını yapıştırabilirsiniz.",
+                    )
             )
         },
         yapistir = {
@@ -219,8 +227,22 @@ internal fun davetMesaji(davet: String, uygulamaLinki: String) =
 
 @Composable
 internal fun DavetGosterIcerik(davet: DavetGosterimi, paylas: () -> Unit, kapat: () -> Unit) {
-    BackHandler(onBack = kapat)
-    Scaffold(topBar = { UstCubuk("Davet", geri = kapat) }) { ic ->
+    // Kapanan davet yeniden gösterilemez: geri tuşu önce sorar.
+    var sor by rememberSaveable { mutableStateOf(false) }
+    BackHandler { sor = true }
+    if (sor) {
+        FmDiyalog(
+            baslik = "Davet kapatılsın mı?",
+            onKapat = { sor = false },
+            ikon = R.drawable.ik_kare_kod,
+            icerik = { DiyalogMetni("Kişi daveti henüz almadıysa yeniden \"Yeni davet\" vermeniz gerekir.") },
+            butonlar = {
+                FmButon("Davette kal", onClick = { sor = false })
+                FmButon("Daveti kapat", onClick = kapat, tur = ButonTuru.IKINCIL)
+            },
+        )
+    }
+    Scaffold(topBar = { UstCubuk("Davet", geri = { sor = true }) }) { ic ->
         Column(
             Modifier
                 .padding(ic)

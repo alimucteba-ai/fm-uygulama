@@ -1,14 +1,17 @@
 package tr.fmmesai.app.veri
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import tr.fmmesai.app.BuildConfig
 import tr.fmmesai.app.kripto.DavetCozumu
 import tr.fmmesai.app.kripto.FmKripto
+import tr.fmmesai.app.kripto.GeciciSifre
 import tr.fmmesai.app.kripto.GirisCozumu
 import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.IlkGiris
 import tr.fmmesai.app.kripto.Kasa
+import tr.fmmesai.app.kripto.KasaHatasi
 import tr.fmmesai.app.kripto.KisiselErisim
 import tr.fmmesai.app.kripto.KriptoHataTuru
 import tr.fmmesai.app.kripto.KriptoHatasi
@@ -19,7 +22,8 @@ import java.time.OffsetDateTime
 class GirisHatasi(mesaj: String) : Exception(mesaj)
 
 sealed interface BaslangicSonucu {
-    data class Hazir(val oturum: Oturum, val cevrimdisi: Boolean) : BaslangicSonucu
+    /** uyari: internet var ama sunucu isteği reddetti (nedeni). */
+    data class Hazir(val oturum: Oturum, val cevrimdisi: Boolean, val uyari: String? = null) : BaslangicSonucu
     data class GirisGerekli(val mesaj: String?) : BaslangicSonucu
 }
 
@@ -49,7 +53,11 @@ class OturumYoneticisi(
     fun ayarRepo(o: Oturum?): String = o?.ayarRepo?.takeIf { it.isNotBlank() } ?: ayar.varsayilanRepo(sahip)
 
     private fun oturumuSakla(o: Oturum) {
-        kasa.yaz(KASA_ADI, fmJson.encodeToString(Oturum.serializer(), o))
+        try {
+            kasa.yaz(KASA_ADI, fmJson.encodeToString(Oturum.serializer(), o))
+        } catch (e: KasaHatasi) {
+            // oturum açık kalır; uygulama kapanınca yeniden giriş gerekebilir
+        }
         oturum = o
     }
 
@@ -96,11 +104,16 @@ class OturumYoneticisi(
             return
         } catch (e: IslemHatasi) {
             return
+        } catch (e: IllegalArgumentException) {
+            return // JSON olmayan yanıt (ör. ağ vekilinin sayfası)
         }
         if (yeni != o.kisisel && oturum == o) oturumuSakla(o.copy(kisisel = yeni))
     }
 
     // ------------------------------------------------------------------ yalnız kendini gören personel (TASARIM §12.3)
+
+    /** Yönetici eklerken kullanılan biçim: baştaki sıfırlar atılır. */
+    private fun personelAdi(giris: String) = FmKripto.kullaniciAdiNormal(FmKurallari.sicilNormal(giris))
 
     private fun hesapAdi(kullanici: String) = "personel-" + FmKripto.kullaniciHash(kullanici)
 
@@ -138,7 +151,7 @@ class OturumYoneticisi(
 
     /** "Davetim var": davet cihazda açılır, durumu denetlenir. Telefona henüz hiçbir şey yazılmaz. */
     suspend fun davetAc(mesaj: String, kullaniciAdi: String, ilkSifre: String): DavetCozumu {
-        val ad = FmKripto.kullaniciAdiNormal(kullaniciAdi)
+        val ad = personelAdi(kullaniciAdi)
         if (ad.isEmpty() || ilkSifre.isBlank()) throw GirisHatasi("Sicil ve ilk şifre gerekli.")
         val davet = HesapKripto.davetBul(mesaj) ?: throw GirisHatasi("Davet metni eksik veya bozuk. Mesajın tamamını kopyalayın ya da kare kodu okutun.")
         val i = try {
@@ -172,25 +185,35 @@ class OturumYoneticisi(
         val yol = KisiselKurallari.davetYolu(c.icerik.pid)
         if (HesapKripto.davetSuresiDoldu(c.icerik, OffsetDateTime.now())) throw IslemHatasi("Davetin süresi doldu. Yöneticinizden yeni davet isteyin.")
         val h = withContext(Dispatchers.Default) { HesapKripto.yerelHesap(c.kullanici, c.ad, c.icerik.pid, e, kp, yeniSifre) }
-        yaz("Yanıt alınamadı. Bu ekrandan çıkmadan yeniden deneyin.") {
-            var deneme = 0
-            while (true) {
-                val d = davetDurumu(e, c.icerik.pid, kp)
-                davetHatasi(d, c.cihaz)?.let { throw IslemHatasi(it) }
-                if (d.durum!!.durum == DavetDurumu.KULLANILDI) break // önceki denemede yazılmış, yanıtı kaybolmuş
-                val yeni = d.durum.copy(durum = DavetDurumu.KULLANILDI, cihaz = c.cihaz, zaman = FmKurallari.simdi())
-                try {
-                    github.dosyaYaz(e.token, e.kisiselRepo, yol, KisiselKurallari.davetZarfla(kp, yol, yeni), d.sha, "davet")
-                    break
-                } catch (ex: CakismaHatasi) {
-                    if (++deneme > 4) throw ex
+        // Yazma başladıktan sonra yarıda kesilmez (ör. geri tuşu): davet yanar ama hesap telefona yazılmazdı.
+        return withContext(NonCancellable) {
+            var token = e.token
+            yaz("Yanıt alınamadı. Bu ekrandan çıkmadan yeniden deneyin.") {
+                var deneme = 0
+                while (true) {
+                    val d = davetDurumu(e, c.icerik.pid, kp)
+                    davetHatasi(d, c.cihaz)?.let { throw IslemHatasi(it) }
+                    d.durum!!.token?.takeIf { it.isNotBlank() }?.let { token = it } // davet beklerken yenilenmiş
+                    if (d.durum.durum == DavetDurumu.KULLANILDI) break // önceki denemede yazılmış, yanıtı kaybolmuş
+                    val yeni = d.durum.copy(durum = DavetDurumu.KULLANILDI, cihaz = c.cihaz, zaman = FmKurallari.simdi())
+                    try {
+                        github.dosyaYaz(e.token, e.kisiselRepo, yol, KisiselKurallari.davetZarfla(kp, yol, yeni), d.sha, "davet")
+                        break
+                    } catch (ex: CakismaHatasi) {
+                        if (++deneme > 4) throw ex
+                    }
                 }
             }
+            yerel.hepsiniSil()
+            yerel.sonKullanici = calisanKimligi(c.kullanici)
+            val son = h.copy(erisim = e.copy(token = token))
+            try {
+                hesabiSakla(son)
+            } catch (ex: KasaHatasi) {
+                throw IslemHatasi("Hesap telefona yazılamadı; depolama dolu olabilir. Yer açıp bu ekrandan çıkmadan yeniden deneyin.")
+            }
+            calisanOturumu(son, kp).also { oturumuSakla(it) }
         }
-        yerel.hepsiniSil()
-        yerel.sonKullanici = calisanKimligi(c.kullanici)
-        hesabiSakla(h)
-        return calisanOturumu(h, kp).also { oturumuSakla(it) }
     }
 
     private fun calisanKimligi(kullanici: String) = "${HesapKripto.ROL}:$kullanici"
@@ -234,15 +257,31 @@ class OturumYoneticisi(
                 if (yeni != o) {
                     o = yeni
                     oturumuSakla(o)
-                    yerelHesap(o.kullanici)?.let { hesabiSakla(it.copy(ad = o.ad, erisim = o.kisisel!!)) }
+                    yerelHesap(o.kullanici)?.let {
+                        try {
+                            hesabiSakla(it.copy(ad = o.ad, erisim = o.kisisel!!))
+                        } catch (ex: KasaHatasi) {
+                            // bir sonraki açılışta yeniden denenir
+                        }
+                    }
                 }
             }
             BaslangicSonucu.Hazir(o, cevrimdisi = false)
         } catch (ex: IOException) {
             BaslangicSonucu.Hazir(o, cevrimdisi = true)
         } catch (ex: HttpHatasi) {
-            BaslangicSonucu.Hazir(o, cevrimdisi = true)
+            BaslangicSonucu.Hazir(
+                o, cevrimdisi = true,
+                uyari = if (ex.kod == 401) "Erişim süresi dolmuş; kayıtlı liste gösteriliyor. Yöneticinizden yeni davet isteyin."
+                else "Sunucuya erişilemedi (${ex.kod}); kayıtlı liste gösteriliyor.",
+            )
         }
+    }
+
+    /** Uygulama açıkken: bu telefondaki personel hesabı kapatıldıysa oturum ve veriler silinir, gösterilecek ileti döner. */
+    suspend fun calisanDenetle(): String? {
+        val o = oturum?.takeIf { it.calisan } ?: return null
+        return (calisanBaslangici(o) as? BaslangicSonucu.GirisGerekli)?.let { it.mesaj ?: "Yeniden giriş yapın." }
     }
 
     /** Cihazda başka bir kullanıcının veya aynı kişinin başka yetkisinin verisi varsa silinir. */
@@ -257,8 +296,12 @@ class OturumYoneticisi(
         if (!yapilandirildi) throw GirisHatasi("Uygulama yapılandırılmamış (depo sahibi belirsiz). Yöneticinize başvurun.")
         val ad = FmKripto.kullaniciAdiNormal(kullaniciAdi)
         if (ad.isEmpty() || sifre.isEmpty()) throw GirisHatasi("Kullanıcı adı ve şifre gerekli.")
-        yerelGiris(ad, sifre)?.let { return it }
-        val telefonda = yerelHesap(ad) != null
+        val personel = personelAdi(kullaniciAdi)
+        yerelGiris(personel, sifre)?.let { return it }
+        val telefonda = yerelHesap(personel) != null
+        // Personel ilk şifresini davetsiz deniyor olabilir.
+        fun iletisi(e: KriptoHatasi) = girisMesaji(e) +
+            if (e.tur == KriptoHataTuru.HATALI_SIFRE && sifre.trim() == GeciciSifre.uret(ad)) ". Size davet verildiyse \"Davetim var\" düğmesini kullanın." else ""
         val repo = ayar.varsayilanRepo(sahip)
         val (kj, ej) = try {
             Pair(
@@ -287,11 +330,11 @@ class OturumYoneticisi(
             } else {
                 null
             }
-            if (taze == null) throw GirisHatasi(girisMesaji(e))
+            if (taze == null) throw GirisHatasi(iletisi(e))
             try {
                 coz(taze.first, taze.second, ad, sifre)
             } catch (e2: KriptoHatasi) {
-                throw GirisHatasi(girisMesaji(e2))
+                throw GirisHatasi(iletisi(e2))
             }
         }
 
@@ -319,7 +362,11 @@ class OturumYoneticisi(
         val h = yerelHesap(o.kullanici) ?: throw IslemHatasi("Bu telefondaki hesap okunamadı. Yöneticinizden yeni davet isteyin.")
         withContext(Dispatchers.Default) {
             val kp = HesapKripto.yerelAc(h, eskiSifre) ?: throw IslemHatasi("Mevcut şifre hatalı.")
-            hesabiSakla(HesapKripto.yerelHesap(h.kullanici, h.ad, h.pid, h.erisim, kp, yeniSifre))
+            try {
+                hesabiSakla(HesapKripto.yerelHesap(h.kullanici, h.ad, h.pid, h.erisim, kp, yeniSifre))
+            } catch (e: KasaHatasi) {
+                throw IslemHatasi("Şifre kaydedilemedi. ${e.message}")
+            }
         }
     }
 
@@ -448,7 +495,7 @@ class OturumYoneticisi(
             return BaslangicSonucu.Hazir(o, cevrimdisi = true)
         } catch (e: HttpHatasi) {
             // GitHub geçici hata verdi; saklı oturumla devam.
-            return BaslangicSonucu.Hazir(o, cevrimdisi = true)
+            return BaslangicSonucu.Hazir(o, cevrimdisi = true, uyari = "Sunucuya erişilemedi (${e.kod}); kayıtlı verilerle çalışılıyor.")
         }
     }
 

@@ -1,5 +1,6 @@
 package tr.fmmesai.app.ui
 
+import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,8 @@ fun YeniSifreEkrani(vm: AnaViewModel, kullanici: String, ad: String, davetle: Bo
     val isleniyor by vm.sifreIsleniyor.collectAsState()
     val hata by vm.sifreHatasi.collectAsState()
 
+    BackHandler { if (!isleniyor) vm.geciciGirisIptal() }
+
     Scaffold(topBar = { UstCubuk("Yeni şifre belirle") }) { ic ->
         Column(
             modifier = Modifier
@@ -127,7 +130,7 @@ fun YeniSifreEkrani(vm: AnaViewModel, kullanici: String, ad: String, davetle: Bo
                 isleniyor = isleniyor,
             )
             FmButon(
-                metin = "Vazgeç ve giriş ekranına dön",
+                metin = if (davetle) "Vazgeç ve davet ekranına dön" else "Vazgeç ve giriş ekranına dön",
                 onClick = { vm.geciciGirisIptal() },
                 tur = ButonTuru.METIN,
                 enabled = !isleniyor,

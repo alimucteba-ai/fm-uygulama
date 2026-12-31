@@ -160,7 +160,8 @@ class SahteGitHub : Interceptor {
 
 class BellekKasa : Kasa {
     val icerik = HashMap<String, String>()
-    override fun yaz(ad: String, deger: String) { icerik[ad] = deger }
+    var dolu = false
+    override fun yaz(ad: String, deger: String) { if (dolu) throw tr.fmmesai.app.kripto.KasaHatasi() else icerik[ad] = deger }
     override fun oku(ad: String): String? = icerik[ad]
     override fun sil(ad: String) { icerik.remove(ad) }
     override fun hepsiniSil() = icerik.clear()

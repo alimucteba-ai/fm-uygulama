@@ -10,7 +10,10 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Oturumun saklandığı şifreli alan. */
+/** Değer diske yazılamadı (depolama dolu vb.). */
+class KasaHatasi : Exception("Telefona yazılamadı; depolama dolu olabilir.")
+
+/** Oturumun saklandığı şifreli alan. yaz: KasaHatasi verebilir. */
 interface Kasa {
     fun yaz(ad: String, deger: String)
     fun oku(ad: String): String?
@@ -47,9 +50,11 @@ class CihazKasasi(context: Context) : Kasa {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, anahtar())
         val ct = c.doFinal(deger.toByteArray(StandardCharsets.UTF_8))
-        prefs.edit()
+        // hemen diske: davet yalnız bir kez kullanılabilir, hesap kaybolmasın
+        val yazildi = prefs.edit()
             .putString(ad, FmKripto.b64(c.iv) + ":" + FmKripto.b64(ct))
-            .commit() // hemen diske: davet yalnız bir kez kullanılabilir, hesap kaybolmasın
+            .commit()
+        if (!yazildi) throw KasaHatasi()
     }
 
     /** Değer yoksa veya çözülemezse (ör. cihaz değişikliği) null döner. */
