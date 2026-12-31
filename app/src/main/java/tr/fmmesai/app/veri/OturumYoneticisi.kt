@@ -275,6 +275,8 @@ class OturumYoneticisi(
                 uyari = if (ex.kod == 401) "Erişim süresi dolmuş; kayıtlı liste gösteriliyor. Yöneticinizden yeni davet isteyin."
                 else "Sunucuya erişilemedi (${ex.kod}); kayıtlı liste gösteriliyor.",
             )
+        } catch (ex: IllegalArgumentException) { // JSON olmayan yanıt (ör. ağ vekilinin sayfası)
+            BaslangicSonucu.Hazir(o, cevrimdisi = true, uyari = "Sunucudan beklenmeyen yanıt geldi; kayıtlı liste gösteriliyor.")
         }
     }
 

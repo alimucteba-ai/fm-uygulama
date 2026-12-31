@@ -309,9 +309,10 @@ object TalepKurallari {
         return null
     }
 
-    /** Yeni talebi dosyaya ekler; aynı dosyada açık talep varsa IslemHatasi. */
+    /** Yeni talebi dosyaya ekler; aynı dosyada başka açık talep varsa IslemHatasi. Aynısı zaten yazılmışsa (yanıtı kaybolmuş istek) değişmez. */
     fun ekle(d: TalepDosyasi?, t: Talep): TalepDosyasi {
         val eski = d ?: TalepDosyasi()
+        if (eski.talepler.any { it.acik && it == t }) return eski
         if (eski.talepler.any { it.acik }) throw IslemHatasi("Bu kayıt için açık bir talebiniz var.")
         // olusturma dosya içinde talebin kimliğidir; aynı saniyede yeniden açılırsa bir sonraki boş saniye verilir.
         var zaman = t.olusturma

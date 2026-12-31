@@ -118,7 +118,8 @@ class KullaniciYonetimi(
         return FmKripto.kullanicilarOku(metin).kullanicilar.firstOrNull { it.h.equals(h, ignoreCase = true) }
     }
 
-    private fun ayniKisi(m: HesapMeta, kullanici: String) = FmKripto.kullaniciAdiNormal(m.kullanici) == FmKripto.kullaniciAdiNormal(kullanici)
+    private fun ayniKisi(m: HesapMeta, kullanici: String) =
+        FmKripto.kullaniciAdiNormal(FmKurallari.sicilNormal(m.kullanici)) == FmKripto.kullaniciAdiNormal(FmKurallari.sicilNormal(kullanici))
 
     private enum class Hesap { YENI, VAR, FARKETMEZ }
 
@@ -126,7 +127,8 @@ class KullaniciYonetimi(
      * Yeni davet (§12.3): yeni anahtar ve klasör, 7 gün. Önce hesap listesi, sonra kişisel depo yazılır; ikincisi olmazsa
      * davet gösterilmez ve kişinin önceki hesabı çalışmayı sürdürür. Döndükten sonra önceki davet ve telefon geçersizdir.
      */
-    private suspend fun davetUret(o: Oturum, kullanici: String, ad: String, yerleske: String?, kosul: Hesap): GeciciGiris {
+    private suspend fun davetUret(o: Oturum, kullaniciAdi: String, ad: String, yerleske: String?, kosul: Hesap): GeciciGiris {
+        val kullanici = FmKurallari.sicilNormal(kullaniciAdi) // girişte de baştaki sıfırlar atılır
         val e = kisiselErisim(o)
         val son = OffsetDateTime.now().plusDays(FmKripto.GECICI_GUN)
         val kp = FmKripto.b64(HesapKripto.yeniKp())
@@ -150,9 +152,9 @@ class KullaniciYonetimi(
                 kullanici, eski?.ad ?: ad.trim(), kp = kp, pid = pid,
                 yerleske = if (eski != null) eski.yerleske else YerleskeKurallari.normal(yerleske),
                 davetSon = FmKripto.zamanMetni(son),
-                // Kapatılmışlar çıkar; dosyası olan (çalışan telefon) hiç listeden düşmesin diye öne alınır.
+                // Dosyası olan (çalışan telefon) hiç listeden düşmesin diye öne alınır. Kapatılmışlar da kalır:
+                // amirin bekleyen kabulü, yeni klasöre taşınmış talebi eski pid'den bulur.
                 eski = eski?.let { listOf(EskiAnahtar(it.pid, it.kp)) + it.eski }.orEmpty()
-                    .filter { KisiselKurallari.iptalIsareti(it.pid) !in dosyalar }
                     .sortedByDescending { e -> dosyalar.any { KisiselKurallari.kisininDosyasiMi(it, e.pid) } }
                     .take(ESKI_AZAMI),
             )
