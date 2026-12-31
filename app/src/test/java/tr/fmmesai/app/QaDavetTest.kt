@@ -74,6 +74,21 @@ class QaDavetTest {
     @get:Rule
     val klasor = TemporaryFolder()
 
+    /** Gradle günlüğü yalnız "Sınıf at dosya:satır" yazar; düşme iletisi ve gerçek satır dosya adı yerine konur. */
+    @get:Rule
+    val iletiyiGunlugeYaz = org.junit.rules.TestRule { taban, _ ->
+        object : org.junit.runners.model.Statement() {
+            override fun evaluate() = try {
+                taban.evaluate()
+            } catch (e: Throwable) {
+                val satirlar = e.stackTrace.filter { it.className.startsWith("tr.fmmesai.app") }.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+                throw AssertionError(e.message, e).apply {
+                    stackTrace = arrayOf(StackTraceElement("tr.fmmesai.app.QaDavetTest", "qa", "[${e.javaClass.simpleName}: ${e.message?.replace('\n', ' ')?.take(500)} | $satirlar]", 1))
+                }
+            }
+        }
+    }
+
     private val gh = SahteGitHub()
     private val biber = "sahte-biber"
     private val k = ByteArray(32) { (it + 7).toByte() }
