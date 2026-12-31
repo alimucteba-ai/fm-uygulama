@@ -290,7 +290,7 @@ Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM d
   - Yazma Contents API ile `sha` vererek; çakışmada taze veriyle baştan (en çok 4 kez). `erisim` eldeki K ile açılmıyorsa (anahtar yenilenmiş) yazılmaz.
   - Dosya yoksa **kişisel depo kurulmamıştır**: hiçbir mevcut akış değişmez, `calisan` eklemek kapalıdır ("Kişisel depo kurulmadı").
 - **Eski sürümler ve web** bu dosyayı ve `fm-kisisel`'i hiç okumaz (`fm-veri`'de yalnız `personel.json`, `ayarlar/`, `kayitlar/` okurlar); `calisan`'ı görmezler, giriş yaptıramazlar.
-- Aynı sicil `kullanicilar.json`'da da varsa orası geçerlidir. Commit mesajlarında sicil **yazılmaz** (`hesap: ekle` / `davet` / `sil` / `yerleske` / `token` / `anahtar`).
+- Aynı sicil `kullanicilar.json`'da da varsa orası geçerlidir. Commit mesajlarında sicil **yazılmaz** (`hesap: ekle` / `davet` / `sil` / `yerleske` / `token` / `anahtar` / `kurulum` / `geri-yukle`).
 
 ### 12.3 Davet ve giriş
 **Davet metni:** `FMDAVET1.<Base64url, dolgusuz>.` — baytlar: salt (16) + IV (12) + ct+etiket. Anahtar = geçici şifre anahtarı (§3.2: biber + ilk şifre, 210000 tur), AAD = `fm-davet|1|<kullanici_adi_normal>`. Düz metin: `{"p":pid,"x":Kp (Base64),"t":token,"r":kisisel_repo,"s":son geçerlilik (epoch sn)}`. Ad ve sicil davetin içinde **yoktur**.
@@ -300,7 +300,7 @@ Düzenli ortalama = **90 sa** (2 kişi). Ayrıca: aylıkta 2 FM düzenli, 1 FM d
 2. `fm-kisisel`'de tek commit: `d/<pid>.json` yazılır; eski klasörün talepleri yeni anahtarla yeni klasöre taşınır, eski `k/ t/ d/` silinir, `s/<eski pid>` konur.
 3. İkisi de bitince davet ekranı açılır: **QR** (önerilen: kişi kendi telefonuyla okutur) ve **Paylaş**. Davet metni saklanmaz; ekran kapanınca yeniden gösterilemez, yeni davet üretilir. 2. adım yarıda kalırsa davet gösterilmez, satır "Davet hazırlanamadı" olarak kalır ve kişinin eski telefonu çalışmayı sürdürür; "Yeni davet" kalan taşımayı da (`eski` listesinden) tamamlar.
 
-**`d/<pid>.json`** (§12.4 zarfı, Kp): `{"surum":1,"ad","durum":"bekliyor"|"kullanildi","son_gecerlilik","cihaz"?,"zaman"?,"token"?}`. `token` yalnız kişisel PAT yenilenince PC'nin yazdığı yeni token'dır; uygulama açılışta alır.
+**`d/<pid>.json`** (§12.4 zarfı, Kp): `{"surum":1,"ad","durum":"bekliyor"|"kullanildi","son_gecerlilik","cihaz"?,"zaman"?,"token"?}`. `token` yalnız kişisel PAT yenilenince PC'nin yazdığı yeni token'dır; uygulama açılışta alır. PC, `eski` listesindeki hâlâ duran `d/` dosyalarına da yazar (yarıda kalan davette eski telefon çalışmayı sürdürsün).
 
 **Personel** (giriş ekranı → "Davetim var"): QR okutur ya da metni yapıştırır → sicil + ilk şifre → davet cihazda açılır, süresi denetlenir → `d/<pid>` okunur (`kullanildi` ya da `s/<pid>` varsa reddedilir) → kendi şifresini belirler → `d/<pid>` `sha` ile `kullanildi` + rastgele `cihaz` yapılır → hesap telefona yazılır. Aynı anda iki telefondan yalnız biri başarılı olur. Yanıt kaybolursa aynı ekranda yeniden denenir (kendi `cihaz` değerini tanır).
 
@@ -355,7 +355,8 @@ Bu ay (liste; düzeltme iste; "Mesaim listede yok"), Yıllık (kendi ayları: ad
 - Daveti başkası önce kullanırsa asıl kişi "daha önce kullanılmış" iletisini görür; yönetici yeni davetle öncekini kapatır.
 - Davet `kullanildi` yazıldıktan hemen sonra uygulama kapanırsa hesap telefona yazılmamış olabilir; yeni davet gerekir.
 - İptal edilen kişinin telefonu internete çıkmadıkça son indirilen listeyi göstermeyi sürdürür.
-- Kişisel PAT'nin süresi yenilenmeden dolarsa bütün personel yeni davet ister; `kisisel-token-yenile` süre dolmadan yapılmalıdır.
+- Kişisel PAT'nin süresi yenilenmeden dolarsa bütün personel yeni davet ister; `kisisel-token-yenile` süre dolmadan yapılmalıdır. Telefonlar yeni token'ı eskisiyle okur: eski PAT, herkes uygulamayı bir kez açtıktan sonra silinir. Sızdıysa hemen silinir; o ana kadar açmamış olanlara ve bekleyen davetlere yeni davet gerekir.
+- Yarıda kalan davette yayım yalnız yeni klasöre gider; eski telefondaki liste yeni davet tamamlanana kadar güncellenmez.
 - GitHub istek sınırı (saatte 5000) token başına değil hesap başınadır; personel ve amir istekleri aynı sınırı paylaşır. Personel açılışı yaklaşık 7 istek + talep sayısı; açık uygulama en çok 5 dakikada bir tazeler.
 - `anahtar-yenile` sonrası eski açık hatırlatmalar yalnız yöneticide görünür (sorumlu kimliği K'dan türer).
 - Ay kuralı cihaz saatine dayanır; amir kararı olmadan kayıt değişmediğinden etkisi sınırlıdır.
