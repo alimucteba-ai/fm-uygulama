@@ -9,6 +9,7 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** Kişinin kendi FM kaydı (TASARIM §12.4): yalnız adı dışında kimlik bilgisi taşımayan alanlar. */
 @Serializable
@@ -287,7 +288,10 @@ object TalepKurallari {
     fun ekle(d: TalepDosyasi?, t: Talep): TalepDosyasi {
         val eski = d ?: TalepDosyasi()
         if (eski.talepler.any { it.acik }) throw IslemHatasi("Bu kayıt için açık bir talebiniz var.")
-        return eski.copy(talepler = eski.talepler + t)
+        // olusturma dosya içinde talebin kimliğidir; aynı saniyede yeniden açılırsa bir sonraki boş saniye verilir.
+        var zaman = t.olusturma
+        while (eski.talepler.any { it.olusturma == zaman }) zaman = OffsetDateTime.parse(zaman).plusSeconds(1).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx"))
+        return eski.copy(talepler = eski.talepler + t.copy(olusturma = zaman))
     }
 
     /**

@@ -477,7 +477,7 @@ class CalisanUctanUcaTest {
         assertEquals("liste doğru", t.gerekce)
         hataBekle("kapanmış") { c.calisan.geriCek(t) }
         // ret sonrası yeni talep; amir reddederken personel aynı anda geri çeker
-        val t2 = duzeltme("a", bit = "20:00")
+        val t2 = duzeltme("a", bit = "20:00").copy(olusturma = "2099-01-01T00:00:00+03:00")
         c.calisan.gonder(t2)
         val g2 = amir.kisisel.talepler().first { it.bekliyor }
         gh.yazmadanOnce = { cakisanGeriCekme(c, t2) }
