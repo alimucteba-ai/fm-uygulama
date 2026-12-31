@@ -1,0 +1,52 @@
+name: Ayar deposu geçiş testi (yayınlanmış sürümlerin kodu)
+
+# Her sürümün kendi oturum ve kuyruk kodu, sahte GitHub ile çalıştırılır. Yayınlamaz, secret kullanmaz, veri uydurmadır.
+on:
+  push:
+    branches: ["test/guncelleme"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gecis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        surum: [v1.0.3, v1.0.4, v1.0.7, v1.0.8, v1.0.9, v1.0.10, v1.0.11, v1.0.12, duzeltme/islem-notu]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: t
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.surum }}
+          path: src
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - run: bash t/.github/test/gecis/kur.sh
+      - name: Test
+        working-directory: src
+        env:
+          GH_SAHIP: s
+          FM_BIBER: sahte-biber
+          GECIS_JSON: ${{ github.workspace }}/t/.github/test/gecis/gecis.json
+        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Sonuç
+        if: always()
+        run: |
+          python3 - <<'P'
+          import glob, xml.etree.ElementTree as E
+          for f in glob.glob('src/app/build/test-results/testDebugUnitTest/*.xml'):
+              for c in E.parse(f).getroot().iter('testcase'):
+                  h = c.find('failure')
+                  print('HATA ' if h is not None else 'TAMAM', c.get('name'), '' if h is None else h.get('message', '')[:300])
+          P
