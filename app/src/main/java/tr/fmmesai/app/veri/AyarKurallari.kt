@@ -8,6 +8,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import tr.fmmesai.app.kripto.FmKripto
+import tr.fmmesai.app.kripto.HesapKaydi
+import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.KullaniciKaydi
 import tr.fmmesai.app.kripto.KullaniciMeta
 import java.time.OffsetDateTime
@@ -86,9 +88,20 @@ object AyarKurallari {
         /** null: meta yok (v1 kaydı) veya K ile çözülemedi. */
         val meta: KullaniciMeta?,
         val durum: KullaniciDurumu,
+        /** Yalnız kendini gören personel (fm-hesap kaydı, TASARIM §12). */
+        val calisan: Boolean = false,
     ) {
-        val yonetici: Boolean get() = meta?.rol == "yonetici"
+        val yonetici: Boolean get() = !calisan && meta?.rol == "yonetici"
     }
+
+    fun calisanSatirlari(kayitlar: List<HesapKaydi>, k: ByteArray, simdi: OffsetDateTime): List<KullaniciSatiri> = kayitlar.map { h ->
+        val kayit = KullaniciKaydi(h = h.h, salt = h.salt, iter = h.iter, iv = h.iv, ct = h.ct, gecici = h.gecici, sonGecerlilik = h.sonGecerlilik)
+        val meta = HesapKripto.metaCoz(h, k)?.let { KullaniciMeta(it.kullanici, it.ad, HesapKripto.ROL, it.yerleske) }
+        KullaniciSatiri(kayit, meta, kullaniciDurumu(kayit, simdi), calisan = true)
+    }
+
+    fun satirSirasi(satirlar: List<KullaniciSatiri>): List<KullaniciSatiri> =
+        satirlar.sortedWith(compareBy<KullaniciSatiri>({ it.meta == null }, { FmKurallari.aramaNormal(it.meta?.ad ?: "") }))
 
     fun kullaniciDurumu(k: KullaniciKaydi, simdi: OffsetDateTime): KullaniciDurumu = when {
         !k.gecici -> KullaniciDurumu.AKTIF
@@ -97,14 +110,14 @@ object AyarKurallari {
     }
 
     fun kullaniciSatirlari(kayitlar: List<KullaniciKaydi>, k: ByteArray, simdi: OffsetDateTime): List<KullaniciSatiri> =
-        kayitlar.map { kayit ->
+        satirSirasi(kayitlar.map { kayit ->
             val meta = try {
                 FmKripto.metaCoz(kayit, k)
             } catch (e: Exception) {
                 null
             }
             KullaniciSatiri(kayit, meta, kullaniciDurumu(kayit, simdi))
-        }.sortedWith(compareBy<KullaniciSatiri>({ it.meta == null }, { FmKurallari.aramaNormal(it.meta?.ad ?: "") }))
+        })
 
     /**
      * Silme / rol düşürme korumaları (§3.4). Hata metni ya da null.

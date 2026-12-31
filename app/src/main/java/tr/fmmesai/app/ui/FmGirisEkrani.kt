@@ -93,13 +93,14 @@ fun FmGirisEkrani(vm: AnaViewModel, geri: () -> Unit, bitti: () -> Unit) {
         return
     }
     val eski = f.duzenlenen
-    val anahtar = eski?.id ?: ("yeni|" + f.personel.sicil)
+    val oneri = f.talep?.talep
+    val anahtar = (eski?.id ?: ("yeni|" + f.personel.sicil)) + (oneri?.let { "|${it.id}|${it.olusturma}" } ?: "")
 
     var tarihGun by rememberSaveable(anahtar) {
-        mutableStateOf(eski?.let { runCatching { LocalDate.parse(it.tarih).toEpochDay() }.getOrNull() } ?: LocalDate.now().toEpochDay())
+        mutableStateOf((eski?.tarih ?: oneri?.tarih)?.let { runCatching { LocalDate.parse(it).toEpochDay() }.getOrNull() } ?: LocalDate.now().toEpochDay())
     }
-    var baslangic by rememberSaveable(anahtar) { mutableStateOf(eski?.baslangic ?: "") }
-    var bitis by rememberSaveable(anahtar) { mutableStateOf(eski?.bitis ?: "") }
+    var baslangic by rememberSaveable(anahtar) { mutableStateOf(oneri?.baslangic ?: eski?.baslangic ?: "") }
+    var bitis by rememberSaveable(anahtar) { mutableStateOf(oneri?.bitis ?: eski?.bitis ?: "") }
     var tur by rememberSaveable(anahtar) { mutableStateOf(eski?.telafiTuru ?: "") }
     var aciklama by rememberSaveable(anahtar) { mutableStateOf(eski?.aciklama ?: "") }
     var hata by rememberSaveable(anahtar) { mutableStateOf<String?>(null) }
@@ -182,6 +183,13 @@ fun FmGirisEkrani(vm: AnaViewModel, geri: () -> Unit, bitti: () -> Unit) {
                 }
             }
 
+            oneri?.let {
+                Bant(
+                    (if (eski != null) "Personelin talebi: girilen ${saatAraligi(eski.baslangic, eski.bitis)}, önerilen " else "Personelin hatırlatması: ") +
+                        "${saatAraligi(it.baslangic, it.bitis)}. “${it.aciklama}” Kaydedince talep kabul edilmiş olur."
+                )
+            }
+
             SecimKutusu("Tarih", tarihMetni(tarih), R.drawable.ik_takvim, enabled = !isleniyor) { tarihAcik = true }
 
             Column {
@@ -238,7 +246,7 @@ fun FmGirisEkrani(vm: AnaViewModel, geri: () -> Unit, bitti: () -> Unit) {
 
 /** "Sefer çizelgesi" (Yön B): Başlangıç durağı → Bitiş durağı, süre ortada. Durağa dokunmak saat seçiciyi açar. */
 @Composable
-private fun SeferCizelgesi(
+internal fun SeferCizelgesi(
     baslangic: String,
     bitis: String,
     enabled: Boolean,
@@ -407,7 +415,7 @@ internal fun TelafiSecici(turler: TelafiTurleri, secili: String, kapat: () -> Un
 }
 
 @Composable
-private fun TurSatiri(metin: String, secili: Boolean, tiklandi: () -> Unit) {
+internal fun TurSatiri(metin: String, secili: Boolean, tiklandi: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         onClick = tiklandi,

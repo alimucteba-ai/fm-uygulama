@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -137,12 +138,12 @@ class GitHubIstemci(private val http: OkHttpClient) {
     /** main dalının işaret ettiği commit sha. */
     suspend fun anaDalSha(token: String, repo: String): String =
         alan(gitIstek(token, gitUrl(repo, "ref/heads/main"), "GET", null), "object", "sha")
-            ?: throw HttpHatasi(0, "Ayar deposunda main dalı okunamadı")
+            ?: throw HttpHatasi(0, "Depoda main dalı okunamadı")
 
     /** Commit'in ağaç sha'sı. */
     suspend fun commitAgaci(token: String, repo: String, commitSha: String): String =
         alan(gitIstek(token, gitUrl(repo, "commits/$commitSha"), "GET", null), "tree", "sha")
-            ?: throw HttpHatasi(0, "Ayar deposunda commit ağacı okunamadı")
+            ?: throw HttpHatasi(0, "Depoda commit ağacı okunamadı")
 
     /**
      * Tek commit'lik geçmişle yazar: blob → ağaç (base_tree ile diğer dosyalar korunur) → commit (parents: []) →
@@ -277,9 +278,48 @@ class GitHubIstemci(private val http: OkHttpClient) {
         }
     }
 
-    /** Deponun tüm ağacı tek istekte (git/trees/main?recursive=1) — yalnız dosya (blob) girdileri. */
-    suspend fun agacListele(token: String, repo: String): List<AgacDosyasi> = withContext(Dispatchers.IO) {
-        val url = "https://api.github.com/repos/$repo/git/trees/main?recursive=1"
+    /**
+     * Değişen dosyaları tek commit'te, geçmişi koruyarak ve zorlamadan yazar (TASARIM §12.5). null içerik = sil.
+     * Dal bu arada ilerlediyse CakismaHatasi; çağıran taze veriyle baştan hesaplar.
+     */
+    suspend fun topluYaz(token: String, repo: String, ebeveyn: String, degisen: Map<String, String?>, mesaj: String) {
+        val girdiler = degisen.map { (yol, icerik) ->
+            buildJsonObject {
+                put("path", yol)
+                put("mode", "100644")
+                put("type", "blob")
+                if (icerik == null) put("sha", JsonNull) else put("content", icerik)
+            }
+        }
+        val agac = gitIstek(
+            token, gitUrl(repo, "trees"), "POST",
+            buildJsonObject {
+                put("base_tree", commitAgaci(token, repo, ebeveyn))
+                put("tree", JsonArray(girdiler))
+            },
+        )
+        val commit = gitIstek(
+            token, gitUrl(repo, "commits"), "POST",
+            buildJsonObject {
+                put("message", mesaj)
+                put("tree", alan(agac, "sha") ?: throw HttpHatasi(0, "Ağaç oluşturulamadı"))
+                put("parents", JsonArray(listOf(JsonPrimitive(ebeveyn))))
+                put("author", commitKimligi())
+                put("committer", commitKimligi())
+            },
+        )
+        gitIstek(
+            token, gitUrl(repo, "refs/heads/main"), "PATCH",
+            buildJsonObject {
+                put("sha", alan(commit, "sha") ?: throw HttpHatasi(0, "Commit oluşturulamadı"))
+                put("force", false)
+            },
+        )
+    }
+
+    /** Deponun (veya verilen commit'in) tüm ağacı tek istekte — yalnız dosya (blob) girdileri. */
+    suspend fun agacListele(token: String, repo: String, ref: String = "main"): List<AgacDosyasi> = withContext(Dispatchers.IO) {
+        val url = "https://api.github.com/repos/$repo/git/trees/$ref?recursive=1"
         http.newCall(apiIstegi(url, token).get().build()).execute().use { y ->
             val govde = y.body?.string()
             if (y.code == 404 || y.code == 409) return@withContext emptyList() // boş depo

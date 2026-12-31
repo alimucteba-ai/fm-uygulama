@@ -49,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -97,9 +98,16 @@ private sealed interface KullaniciOnayi {
 
 private fun rolMetni(rol: String?) = when (rol) {
     "yonetici" -> "Yönetici"
-    "personel" -> "Personel"
+    "personel" -> "Vardiya amiri (FM girer)"
+    "calisan" -> "Personel (yalnız kendini görür)"
     null -> "?"
     else -> rol.toString()
+}
+
+private fun rolIkonu(rol: String) = when (rol) {
+    "yonetici" -> R.drawable.ik_yonetici
+    "calisan" -> R.drawable.ik_kullanici
+    else -> R.drawable.ik_personel_kask
 }
 
 /** Yönetici "Kullanıcılar" ekranı (TASARIM §3.4, V3 §7-10). */
@@ -120,7 +128,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     LaunchedEffect(Unit) { vm.kullanicilarYukle() }
 
     if (ekleAcik) {
-        KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }) { sicil, ad, rol, yerleske ->
+        KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }, kisiselKurulu = oturum.kisisel != null) { sicil, ad, rol, yerleske ->
             ekleAcik = false
             vm.kullaniciEkle(sicil, ad, rol, yerleske)
         }
@@ -173,6 +181,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
                         satir = s,
                         yerleske = s.meta?.let { m -> YerleskeKurallari.kullaniciYerleskesi(m.yerleske, m.kullanici, personel.veri) },
                         ben = s.kayit.h.equals(oturum.h, ignoreCase = true),
+                        kisiselKurulu = oturum.kisisel != null,
                         etkin = !isleniyor,
                         sec = { onay = it },
                     )
@@ -210,9 +219,14 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
             }
             is KullaniciOnayi.Rol -> {
                 baslik = "Rol değiştirilsin mi?"
-                metin = "${o.satir.meta?.ad}: ${rolMetni(o.satir.meta?.rol)} → ${rolMetni(o.yeniRol)}"
+                metin = "${o.satir.meta?.ad}: ${rolMetni(o.satir.meta?.rol)} → ${rolMetni(o.yeniRol)}" + when {
+                    o.satir.calisan -> "\n\nKişinin oturumu kapanır, eski talepleri silinir; geçici şifreyle yeniden girer."
+                    o.yeniRol == "calisan" -> "\n\nKişinin oturumu kapanır, gönderilmemiş kayıtları silinir; geçici şifreyle yeniden girer. " +
+                        "Tam iptal için PC'den anahtar yenilenmeli."
+                    else -> ""
+                }
                 dugme = "Değiştir"
-                ikon = if (o.yeniRol == "yonetici") R.drawable.ik_yonetici else R.drawable.ik_personel_kask
+                ikon = rolIkonu(o.yeniRol)
                 tehlike = false
             }
             is KullaniciOnayi.Sil -> {
@@ -275,6 +289,7 @@ private fun KullaniciKarti(
     satir: KullaniciSatiri,
     yerleske: YerleskeKurallari.Bilgi?,
     ben: Boolean,
+    kisiselKurulu: Boolean,
     etkin: Boolean,
     sec: (KullaniciOnayi) -> Unit,
 ) {
@@ -337,14 +352,12 @@ private fun KullaniciKarti(
                         }
                     }
                     if (m != null) {
-                        val yeniRol = if (m.rol == "yonetici") "personel" else "yonetici"
-                        MenuOgesi(
-                            if (yeniRol == "yonetici") R.drawable.ik_yonetici else R.drawable.ik_personel_kask,
-                            if (yeniRol == "yonetici") "Yönetici yap" else "Personel yap",
-                            enabled = !(ben && yeniRol != "yonetici"),
-                        ) {
-                            menu = false
-                            sec(KullaniciOnayi.Rol(satir, yeniRol))
+                        for ((yeniRol, metin) in listOf("yonetici" to "Yönetici yap", "personel" to "Vardiya amiri yap", "calisan" to "Personel yap")) {
+                            if (yeniRol == m.rol) continue
+                            MenuOgesi(rolIkonu(yeniRol), metin, enabled = !ben && (yeniRol != "calisan" || kisiselKurulu)) {
+                                menu = false
+                                sec(KullaniciOnayi.Rol(satir, yeniRol))
+                            }
                         }
                     }
                     MenuOgesi(R.drawable.ik_sil, "Sil", enabled = !ben, tehlike = true) {
@@ -375,7 +388,12 @@ fun MenuOgesi(ikon: Int, metin: String, enabled: Boolean = true, tehlike: Boolea
  * Ana pencerede çizilir. Dialog kullanılmaz: orada içerik pencereden uzun ölçülüyor, Ekle gezinme tuşlarının altında kalıyordu.
  */
 @Composable
-internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ekle: (String, String, String, String?) -> Unit) {
+internal fun KullaniciEkleEkrani(
+    personel: List<Personel>,
+    kapat: () -> Unit,
+    kisiselKurulu: Boolean = false,
+    ekle: (String, String, String, String?) -> Unit,
+) {
     var sorgu by remember { mutableStateOf("") }
     var sicil by remember { mutableStateOf("") }
     var ad by remember { mutableStateOf("") }
@@ -488,12 +506,15 @@ internal fun KullaniciEkleEkrani(personel: List<Personel>, kapat: () -> Unit, ek
             }
             Column {
                 AlanEtiketi("Rol")
-                BolumluSecici(
-                    secenekler = listOf("personel", "yonetici"),
-                    secili = rol,
-                    onSec = { rol = it },
-                    etiket = { rolMetni(it) },
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YerleskeSecenegi("Vardiya amiri", "FM girer, kendi hattını görür", null, rol == "personel") { rol = "personel" }
+                    YerleskeSecenegi(
+                        "Personel",
+                        if (kisiselKurulu) "Yalnız kendi mesailerini görür" else "Kişisel depo kurulmadı; önce PC'den kurulum yapılmalı",
+                        null, rol == "calisan", enabled = kisiselKurulu,
+                    ) { rol = "calisan" }
+                    YerleskeSecenegi("Yönetici", "Tüm kayıtlar, raporlar ve kullanıcılar", null, rol == "yonetici") { rol = "yonetici" }
+                }
             }
             Column {
                 AlanEtiketi("Yerleşke")
@@ -584,14 +605,16 @@ internal fun YerleskeAtaDiyalogu(
 
 private const val OTOMATIK = "Otomatik"
 
-/** Yerleşke seçeneği: 64 dp, tam genişlik; seçili olan ✓ ve 3 dp grafit kenar. */
+/** Yerleşke / rol seçeneği: 64 dp, tam genişlik; seçili olan ✓ ve 3 dp grafit kenar. */
 @Composable
-private fun YerleskeSecenegi(metin: String, alt: String?, rozet: String?, secili: Boolean, onClick: () -> Unit) {
+private fun YerleskeSecenegi(metin: String, alt: String?, rozet: String?, secili: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.6f)
             .heightIn(min = Olcu.ButonYukseklik),
         shape = Kose.Kart,
         color = cs.surface,

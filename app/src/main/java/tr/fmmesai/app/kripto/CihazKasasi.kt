@@ -10,11 +10,19 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Oturumun saklandığı şifreli alan. */
+interface Kasa {
+    fun yaz(ad: String, deger: String)
+    fun oku(ad: String): String?
+    fun sil(ad: String)
+    fun hepsiniSil()
+}
+
 /**
  * Oturum bilgilerini (K, token, veri deposu) Android Keystore'daki donanım destekli bir AES anahtarıyla
  * şifreleyerek SharedPreferences'ta saklar (TASARIM §3.3 adım 4). Anahtar cihazdan dışarı çıkmaz.
  */
-class CihazKasasi(context: Context) {
+class CihazKasasi(context: Context) : Kasa {
 
     private val prefs = context.getSharedPreferences("fm_kasa", Context.MODE_PRIVATE)
 
@@ -35,7 +43,7 @@ class CihazKasasi(context: Context) {
         return kg.generateKey()
     }
 
-    fun yaz(ad: String, deger: String) {
+    override fun yaz(ad: String, deger: String) {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, anahtar())
         val ct = c.doFinal(deger.toByteArray(StandardCharsets.UTF_8))
@@ -45,7 +53,7 @@ class CihazKasasi(context: Context) {
     }
 
     /** Değer yoksa veya çözülemezse (ör. cihaz değişikliği) null döner. */
-    fun oku(ad: String): String? {
+    override fun oku(ad: String): String? {
         val kayit = prefs.getString(ad, null) ?: return null
         return try {
             val parcalar = kayit.split(":")
@@ -58,11 +66,11 @@ class CihazKasasi(context: Context) {
         }
     }
 
-    fun sil(ad: String) {
+    override fun sil(ad: String) {
         prefs.edit().remove(ad).apply()
     }
 
-    fun hepsiniSil() {
+    override fun hepsiniSil() {
         prefs.edit().clear().apply()
     }
 

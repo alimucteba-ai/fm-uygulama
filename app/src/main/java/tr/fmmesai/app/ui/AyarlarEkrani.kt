@@ -96,10 +96,14 @@ fun AyarlarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit, sifreDegis
             MenuSatiri(R.drawable.ik_indir, "Son sürümü indir", {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(vm.indirmeLinki)))
             })
-            MenuSatiri(R.drawable.ik_gonder, "Verileri yenile ve bekleyenleri gönder", {
-                vm.personelYenile()
-                vm.kuyruguGonder()
-            })
+            if (oturum.calisan) {
+                MenuSatiri(R.drawable.ik_yenile, "Verileri yenile", { vm.calisanYenile() })
+            } else {
+                MenuSatiri(R.drawable.ik_gonder, "Verileri yenile ve bekleyenleri gönder", {
+                    vm.personelYenile()
+                    vm.kuyruguGonder()
+                })
+            }
             Spacer(Modifier.width(8.dp))
             FmButon("Oturumu kapat", onClick = { cikisSor = true }, tur = ButonTuru.TEHLIKE, ikon = R.drawable.ik_cikis)
         }

@@ -90,12 +90,20 @@ data class ErisimBilgisi(
     val token: String,
     @SerialName("veri_repo") val veriRepo: String,
     @SerialName("ayar_repo") val ayarRepo: String? = null,
+    /** Yalnız kişisel depo kurulduysa (TASARIM §12.2). */
+    val kisisel: KisiselErisim? = null,
 )
+
+/** Geçici şifreyle girip yeni şifre belirleyecek kişi. */
+interface IlkGiris {
+    val kullanici: String
+    val ad: String
+}
 
 class GirisCozumu(
     val kayit: KullaniciKaydi,
-    val kullanici: String,
-    val ad: String,
+    override val kullanici: String,
+    override val ad: String,
     val rol: String,
     val anahtar: ByteArray,
     val erisim: ErisimBilgisi,
@@ -103,7 +111,7 @@ class GirisCozumu(
     val gecici: Boolean,
     /** meta'daki atanmış yerleşke (yoksa null; personel.json'dan hesaplanır). */
     val yerleske: String? = null,
-) {
+) : IlkGiris {
     val hash: String get() = kayit.h
 }
 
@@ -194,22 +202,24 @@ object FmKripto {
         return pbkdf2Sha256(malzeme.toByteArray(StandardCharsets.UTF_8), salt, iterasyon, 32)
     }
 
-    fun aesGcmCoz(anahtar: ByteArray, iv: ByteArray, ct: ByteArray): ByteArray {
+    fun aesGcmCoz(anahtar: ByteArray, iv: ByteArray, ct: ByteArray, aad: ByteArray? = null): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(anahtar, "AES"), GCMParameterSpec(ETIKET_BIT, iv))
+        aad?.let { c.updateAAD(it) }
         return c.doFinal(ct)
     }
 
-    fun aesGcmSifrele(anahtar: ByteArray, iv: ByteArray, duz: ByteArray): ByteArray {
+    fun aesGcmSifrele(anahtar: ByteArray, iv: ByteArray, duz: ByteArray, aad: ByteArray? = null): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(anahtar, "AES"), GCMParameterSpec(ETIKET_BIT, iv))
+        aad?.let { c.updateAAD(it) }
         return c.doFinal(duz)
     }
 
     /** Rastgele IV ile şifreler; (iv, ct) Base64 döner. */
-    fun sifrele(anahtar: ByteArray, duz: String): Pair<String, String> {
+    fun sifrele(anahtar: ByteArray, duz: String, aad: ByteArray? = null): Pair<String, String> {
         val iv = rastgeleBayt(12)
-        return b64(iv) to b64(aesGcmSifrele(anahtar, iv, duz.toByteArray(StandardCharsets.UTF_8)))
+        return b64(iv) to b64(aesGcmSifrele(anahtar, iv, duz.toByteArray(StandardCharsets.UTF_8), aad))
     }
 
     fun kullanicilarOku(metin: String): KullanicilarDosyasi =
@@ -224,9 +234,12 @@ object FmKripto {
     }
 
     /** Geçici kaydın süresi dolmuş mu? Tarih okunamıyorsa dolmuş sayılır. */
-    fun suresiDoldu(kayit: KullaniciKaydi, simdi: OffsetDateTime): Boolean {
-        if (!kayit.gecici) return false
-        val son = kayit.sonGecerlilik ?: return false
+    fun suresiDoldu(kayit: KullaniciKaydi, simdi: OffsetDateTime): Boolean =
+        suresiDoldu(kayit.gecici, kayit.sonGecerlilik, simdi)
+
+    fun suresiDoldu(gecici: Boolean, sonGecerlilik: String?, simdi: OffsetDateTime): Boolean {
+        if (!gecici) return false
+        val son = sonGecerlilik ?: return false
         return try {
             simdi.isAfter(OffsetDateTime.parse(son))
         } catch (e: Exception) {

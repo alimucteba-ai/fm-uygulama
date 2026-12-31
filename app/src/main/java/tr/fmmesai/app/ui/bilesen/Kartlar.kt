@@ -186,13 +186,13 @@ fun DurumCipi(
     }
 }
 
-/** Rol çipi: Yönetici (ana renk, kalkan) / Personel (nötr, baret). */
+/** Rol çipi: Yönetici (ana renk, kalkan) / Vardiya amiri (baret) / Personel: yalnız kendini görür (TASARIM §12.1). */
 @Composable
 fun RolCipi(rol: String?, modifier: Modifier = Modifier) {
-    if (rol == "yonetici") {
-        DurumCipi("Yönetici", CipTuru.ANA, modifier, R.drawable.ik_yonetici)
-    } else {
-        DurumCipi(if (rol == null) "Rol ?" else "Personel", CipTuru.NOTR, modifier, R.drawable.ik_personel_kask)
+    when (rol) {
+        "yonetici" -> DurumCipi("Yönetici", CipTuru.ANA, modifier, R.drawable.ik_yonetici)
+        "calisan" -> DurumCipi("Personel", CipTuru.NOTR, modifier, R.drawable.ik_kullanici)
+        else -> DurumCipi(if (rol == null) "Rol ?" else "Vardiya amiri", CipTuru.NOTR, modifier, R.drawable.ik_personel_kask)
     }
 }
 

@@ -161,12 +161,14 @@ fun AnaEkran(
     raporaGit: () -> Unit,
     ayarlaraGit: () -> Unit,
     kullanicilaraGit: () -> Unit,
+    taleplereGit: () -> Unit,
 ) {
     val sonYerleske by vm.yerleske.collectAsState()
     val kuyruk by vm.kuyruk.collectAsState()
     val gonderiliyor by vm.gonderiliyor.collectAsState()
     val guncelleme by vm.guncelleme.collectAsState()
     val yerleskeBilgisi by vm.yerleskeBilgisi.collectAsState()
+    val acikTalep by vm.acikTalep.collectAsState()
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
 
@@ -274,6 +276,10 @@ fun AnaEkran(
                         add(Triple(R.drawable.ik_liste, "Kayıtlarım", kayitlarimaGit))
                         // Personel (vardiya amiri) salt okunur, yalnız kendi hattının raporunu görür (TASARIM §11).
                         add(Triple(R.drawable.ik_rapor, "Raporlar", raporaGit))
+                        // Kişisel depo kurulmadıysa talep yoktur (TASARIM §12.2).
+                        if (oturum.kisisel != null) {
+                            add(Triple(R.drawable.ik_duzenle, if (acikTalep > 0) "Talepler ($acikTalep bekliyor)" else "Talepler", taleplereGit))
+                        }
                         if (oturum.yonetici) {
                             add(Triple(R.drawable.ik_kullanicilar, "Kullanıcılar", kullanicilaraGit))
                         }

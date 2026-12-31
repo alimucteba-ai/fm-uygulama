@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -14,13 +16,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tr.fmmesai.app.BuildConfig
 import tr.fmmesai.app.FmApp
-import tr.fmmesai.app.kripto.GirisCozumu
+import tr.fmmesai.app.kripto.IlkGiris
 import tr.fmmesai.app.veri.AmirRaporHesabi
 import tr.fmmesai.app.veri.AyarKurallari
 import tr.fmmesai.app.veri.BaslangicSonucu
 import tr.fmmesai.app.veri.GeciciGiris
+import tr.fmmesai.app.veri.GelenTalep
 import tr.fmmesai.app.veri.GirisSonucu
 import tr.fmmesai.app.veri.IslemHatasi
 import tr.fmmesai.app.veri.FmKurallari
@@ -31,10 +35,14 @@ import tr.fmmesai.app.veri.Kayit
 import tr.fmmesai.app.veri.KuyrukOgesi
 import tr.fmmesai.app.veri.Oturum
 import tr.fmmesai.app.veri.Personel
+import tr.fmmesai.app.veri.ProfilDosyasi
 import tr.fmmesai.app.veri.SurumBilgisi
+import tr.fmmesai.app.veri.Talep
+import tr.fmmesai.app.veri.TalepKurallari
 import tr.fmmesai.app.veri.TelafiTurleri
 import tr.fmmesai.app.veri.TelafiVarsayilan
 import tr.fmmesai.app.veri.YerleskeKurallari
+import tr.fmmesai.app.veri.YilDosyasi
 import tr.fmmesai.app.veri.YillikRaporHesabi
 import kotlinx.coroutines.Job
 import java.time.LocalDate
@@ -61,12 +69,17 @@ data class Yukleme<T>(
 )
 
 /** FM giriş formunun bağlamı: yeni kayıtta personel, düzenlemede mevcut kayıt. */
-data class FmFormu(val personel: Personel, val duzenlenen: Kayit?)
+data class FmFormu(
+    val personel: Personel,
+    val duzenlenen: Kayit?,
+    /** Doluysa form personelin talebinden açılmıştır; kayıt depoya ulaşınca talep kabul edilir (TASARIM §12.6). */
+    val talep: GelenTalep? = null,
+)
 
 sealed interface KayitIslemi {
     data object Bos : KayitIslemi
     data object Isleniyor : KayitIslemi
-    data class CakismaUyarisi(val kayit: Kayit, val islem: String, val cakisanlar: List<Kayit>) : KayitIslemi
+    data class CakismaUyarisi(val kayit: Kayit, val islem: String, val cakisanlar: List<Kayit>, val talep: GelenTalep? = null) : KayitIslemi
     data class Bitti(val sonuc: KaydetSonucu, val islem: String, val kayit: Kayit) : KayitIslemi
     data class Hata(val mesaj: String) : KayitIslemi
 }
@@ -151,7 +164,30 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     private var amirIs: Job? = null
 
     /** Geçici girişte çözülen kayıt (yalnız bellekte; yeni şifre belirlenince oturum saklanır). */
-    private var geciciCozum: GirisCozumu? = null
+    private var geciciCozum: IlkGiris? = null
+
+    // ---- Yalnız kendini gören personel ve talepler (TASARIM §12)
+    private val _benimProfil = MutableStateFlow(Yukleme<ProfilDosyasi?>(null))
+    val benimProfil: StateFlow<Yukleme<ProfilDosyasi?>> = _benimProfil.asStateFlow()
+    private val _benimYillar = MutableStateFlow(Yukleme<Map<Int, YilDosyasi>>(emptyMap()))
+    val benimYillar: StateFlow<Yukleme<Map<Int, YilDosyasi>>> = _benimYillar.asStateFlow()
+    private val _taleplerim = MutableStateFlow(Yukleme<List<Talep>>(emptyList()))
+    val taleplerim: StateFlow<Yukleme<List<Talep>>> = _taleplerim.asStateFlow()
+    private val _talepler = MutableStateFlow(Yukleme<List<GelenTalep>>(emptyList()))
+    val talepler: StateFlow<Yukleme<List<GelenTalep>>> = _talepler.asStateFlow()
+    /** Bu kullanıcıyı bekleyen açık talep sayısı (ana menü). */
+    val acikTalep: StateFlow<Int> = kap.kisisel.acikTalep
+    private val _talepIsleniyor = MutableStateFlow(false)
+    val talepIsleniyor: StateFlow<Boolean> = _talepIsleniyor.asStateFlow()
+    private val _talepHatasi = MutableStateFlow<String?>(null)
+    val talepHatasi: StateFlow<String?> = _talepHatasi.asStateFlow()
+    private val _esitlemeHatasi = MutableStateFlow<String?>(null)
+    val esitlemeHatasi: StateFlow<String?> = _esitlemeHatasi.asStateFlow()
+    private var calisanIs: Job? = null
+    private var talepIs: Job? = null
+    private var esitlemeIs: Job? = null
+    private var esitlemeTekrar = false
+    private var sonTazeleme = 0L
 
     private val _sifreIsleniyor = MutableStateFlow(false)
     val sifreIsleniyor: StateFlow<Boolean> = _sifreIsleniyor.asStateFlow()
@@ -226,6 +262,11 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun hazirla(o: Oturum) {
         _durum.value = UygulamaDurumu.Hazir(o)
+        sonTazeleme = System.currentTimeMillis()
+        if (o.calisan) {
+            calisanYenile()
+            return
+        }
         _personel.value = Yukleme(depo.onbellektenPersonelListesi())
         yerleskeHesapla()
         _telafi.value = depo.onbellektenTelafi()
@@ -233,6 +274,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         personelYenile()
         telafiYenile()
         kuyruguGonder(sessiz = true)
+        kisiselEsitle()
     }
 
     fun giris(kullaniciAdi: String, sifre: String) {
@@ -341,7 +383,14 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _kayitlarim.value = Yukleme(emptyList())
         _rapor.value = Yukleme(emptyList())
         _yillik.value = Yukleme(emptyList())
-        amirIs?.cancel()
+        listOf(amirIs, calisanIs, talepIs, esitlemeIs).forEach { it?.cancel() }
+        kap.kisisel.sifirla()
+        _benimProfil.value = Yukleme(null)
+        _benimYillar.value = Yukleme(emptyMap())
+        _taleplerim.value = Yukleme(emptyList())
+        _talepler.value = Yukleme(emptyList())
+        _talepHatasi.value = null
+        _esitlemeHatasi.value = null
         _amirAylik.value = Yukleme(null, yukleniyor = true)
         _amirYillik.value = Yukleme(null, yukleniyor = true)
         _form.value = null
@@ -352,6 +401,11 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun uygulamaOnde() {
         if (oturum != null && kuyruk.value.isNotEmpty()) kuyruguGonder(sessiz = true)
+        val o = oturum
+        if (o != null && System.currentTimeMillis() - sonTazeleme > TAZELEME_MS) {
+            sonTazeleme = System.currentTimeMillis()
+            if (o.calisan) calisanYenile() else kisiselEsitle()
+        }
         // Arka plandan gelince güncelleme denetimi günde en çok bir kez.
         if (System.currentTimeMillis() - yerel.sonGuncellemeKontrolu > GUN_MS) guncellemeDenetle(sessiz = true)
     }
@@ -386,7 +440,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ veri yenileme
 
     fun personelYenile() {
-        if (oturum == null) return
+        if (oturum?.calisan != false) return
         viewModelScope.launch {
             _personel.value = _personel.value.copy(yukleniyor = true, hata = null)
             val v = depo.personelGetir()
@@ -401,11 +455,12 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun kuyruguGonder(sessiz: Boolean = false) {
-        if (oturum == null || _gonderiliyor.value) return
+        if (oturum?.calisan != false || _gonderiliyor.value) return
         viewModelScope.launch {
             _gonderiliyor.value = true
             try {
                 val r = depo.kuyruguGonder()
+                if (r.gonderilen > 0) kisiselEsitle()
                 when {
                     r.gonderilen > 0 && r.kalan == 0 -> mesaj("Bekleyen ${r.gonderilen} kayıt gönderildi")
                     r.gonderilen > 0 -> mesaj("${r.gonderilen} kayıt gönderildi, ${r.kalan} kayıt bekliyor")
@@ -563,26 +618,34 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                 emptyList()
             }
             if (cakisanlar.isNotEmpty()) {
-                _kayitIslemi.value = KayitIslemi.CakismaUyarisi(kayit, islem, cakisanlar)
+                _kayitIslemi.value = KayitIslemi.CakismaUyarisi(kayit, islem, cakisanlar, f.talep)
             } else {
-                yaz(kayit, islem)
+                yaz(kayit, islem, f.talep)
             }
         }
     }
 
     fun cakismayaRagmenKaydet() {
         val c = _kayitIslemi.value as? KayitIslemi.CakismaUyarisi ?: return
-        viewModelScope.launch { yaz(c.kayit, c.islem) }
+        viewModelScope.launch { yaz(c.kayit, c.islem, c.talep) }
     }
 
     fun islemSifirla() {
         _kayitIslemi.value = KayitIslemi.Bos
     }
 
-    private suspend fun yaz(kayit: Kayit, islem: String) {
+    private suspend fun yaz(kayit: Kayit, islem: String, talep: GelenTalep?) {
         _kayitIslemi.value = KayitIslemi.Isleniyor
         try {
             val s = depo.kaydet(kayit, islem)
+            // Kayıt depoya ulaşmadan talep kabul edilmez; çevrimdışıysa karar cihazda bekler.
+            talep?.let { t ->
+                withContext(Dispatchers.IO) { kap.kisisel.kabulBeklet(t, kayit) }
+                _talepler.value = _talepler.value.let { y ->
+                    y.copy(veri = y.veri.map { if (it.yol == t.yol && it.talep == t.talep) it.copy(kabulBekliyor = true) else it })
+                }
+            }
+            if (s.durum == KaydetDurumu.GONDERILDI) kisiselEsitle()
             val bitti = KayitIslemi.Bitti(s, islem, kayit)
             _sonuc.value = bitti
             _kayitIslemi.value = bitti
@@ -600,6 +663,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                     k.copy(silindi = true, guncellemeZamani = FmKurallari.simdi(), guncelleyen = o.kullanici),
                     "sil",
                 )
+                if (s.durum == KaydetDurumu.GONDERILDI) kisiselEsitle()
                 mesaj(if (s.durum == KaydetDurumu.GONDERILDI) "Kayıt silindi" else "İnternet yok – silme sıraya alındı")
             } catch (e: Exception) {
                 mesaj("Silinemedi: ${e.message}")
@@ -721,6 +785,8 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                 _kullaniciIsleniyor.value = false
             }
             kullanicilarYukle()
+            // Hesap, hat veya yetki değişimi personelin profilini etkiler.
+            kisiselEsitle()
         }
     }
 
@@ -745,9 +811,9 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun kullaniciRolDegistir(satir: AyarKurallari.KullaniciSatiri, rol: String) = kullaniciIslemi {
-        yonetim.rolDegistir(satir, rol)
-        mesaj("Rol değiştirildi")
-        null
+        val g = yonetim.rolDegistir(satir, rol)
+        mesaj("Yetki değiştirildi")
+        g?.let { geciciSifreMetni("Yetki değiştirildi. Kişi yeni yetkisiyle yeniden giriş yapmalı.", it) }
     }
 
     fun kullaniciSil(satir: AyarKurallari.KullaniciSatiri) = kullaniciIslemi {
@@ -760,7 +826,149 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _kullaniciBilgi.value = null
     }
 
+    // ------------------------------------------------------------------ kişisel depo: amir/yönetici (TASARIM §12.5-12.6)
+
+    /** Kaydı ulaşan talepleri kabul eder, personelin kişisel dosyalarını günceller, sonra talep listesini tazeler. */
+    private fun kisiselEsitle() {
+        val o = oturum ?: return
+        if (o.calisan || o.kisisel == null) return
+        if (esitlemeIs?.isActive == true) {
+            esitlemeTekrar = true
+            return
+        }
+        esitlemeIs = viewModelScope.launch {
+            do {
+                esitlemeTekrar = false
+                try {
+                    withContext(Dispatchers.IO) {
+                        kap.kisisel.kabulleriIsle().forEach { mesaj(it) }
+                        kap.kisisel.yayimla()
+                    }
+                    _esitlemeHatasi.value = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: java.io.IOException) {
+                    _esitlemeHatasi.value = "İnternet bağlantısı yok"
+                } catch (e: Exception) {
+                    _esitlemeHatasi.value = e.message ?: e.javaClass.simpleName
+                }
+            } while (esitlemeTekrar)
+            taleplerYukle()
+        }
+    }
+
+    fun taleplerYukle() {
+        val o = oturum ?: return
+        if (o.calisan || o.kisisel == null) return
+        talepIs?.cancel()
+        talepIs = viewModelScope.launch {
+            _talepler.value = _talepler.value.copy(yukleniyor = true, hata = null)
+            _talepler.value = try {
+                Yukleme(withContext(Dispatchers.IO) { kap.kisisel.talepler() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
+                _talepler.value.copy(yukleniyor = false, hata = "İnternet bağlantısı yok")
+            } catch (e: Exception) {
+                _talepler.value.copy(yukleniyor = false, hata = e.message ?: "Talepler alınamadı")
+            }
+        }
+    }
+
+    /** Talebi normal FM formunda açar (önerilen saatlerle). Açılamıyorsa ileti gösterir ve false döner. */
+    fun talepKaydiBaslat(g: GelenTalep): Boolean {
+        val t = g.talep
+        val kisi = if (t.duzeltme) {
+            val k = g.kayit ?: return false
+            Personel(sicil = k.sicil, ad = k.ad, yerleske = k.yerleske)
+        } else {
+            val liste = _personel.value.veri
+            val hat = YerleskeKurallari.kullaniciYerleskesi(g.meta.yerleske, g.meta.kullanici, liste).yerleske
+            if (hat == null) {
+                mesaj("${g.meta.ad} için yerleşke tanımlı değil; yönetici Kullanıcılar ekranından atamalı.")
+                return false
+            }
+            liste.firstOrNull { FmKurallari.sicilNormal(it.sicil) == FmKurallari.sicilNormal(g.meta.kullanici) }
+                ?: Personel(sicil = g.meta.kullanici, ad = g.meta.ad, yerleske = hat)
+        }
+        _form.value = FmFormu(kisi, g.kayit, g)
+        _kayitIslemi.value = KayitIslemi.Bos
+        return true
+    }
+
+    private fun talepIslemi(blok: suspend () -> Unit) {
+        if (_talepIsleniyor.value) return
+        viewModelScope.launch {
+            _talepIsleniyor.value = true
+            _talepHatasi.value = null
+            try {
+                blok()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _talepHatasi.value = e.message ?: "İşlem yapılamadı"
+                mesaj(e.message ?: "İşlem yapılamadı")
+            } finally {
+                _talepIsleniyor.value = false
+            }
+            if (oturum?.calisan == true) calisanYenile() else taleplerYukle()
+        }
+    }
+
+    fun talepReddet(g: GelenTalep, gerekce: String) = talepIslemi {
+        kap.kisisel.reddet(g, gerekce)
+        mesaj("Talep reddedildi")
+    }
+
+    fun talepHatasiTemizle() {
+        _talepHatasi.value = null
+    }
+
+    // ------------------------------------------------------------------ yalnız kendini gören personel (TASARIM §12.7)
+
+    fun calisanYenile() {
+        if (oturum?.calisan != true) return
+        calisanIs?.cancel()
+        calisanIs = viewModelScope.launch {
+            _benimYillar.value = _benimYillar.value.copy(yukleniyor = true, hata = null)
+            _taleplerim.value = _taleplerim.value.copy(yukleniyor = true, hata = null)
+            try {
+                val yil = TalepKurallari.bugun().year
+                val sonuc = withContext(Dispatchers.IO) { listOf(yil, yil - 1).map { it to kap.calisan.yil(it) } }
+                _benimYillar.value = Yukleme(
+                    sonuc.mapNotNull { (y, v) -> v.deger?.let { y to it } }.toMap(),
+                    hata = sonuc.firstNotNullOfOrNull { it.second.hata },
+                    cevrimdisi = sonuc.any { it.second.cevrimdisi },
+                )
+                val p = withContext(Dispatchers.IO) { kap.calisan.profil() }
+                _benimProfil.value = Yukleme(p.deger, hata = p.hata, cevrimdisi = p.cevrimdisi)
+                val t = withContext(Dispatchers.IO) { kap.calisan.talepler() }
+                // Ağ yokken son görülen talepler ekranda kalır.
+                _taleplerim.value = Yukleme(if (t.hata == null) t.deger else _taleplerim.value.veri, hata = t.hata, cevrimdisi = t.cevrimdisi)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val m = e.message ?: "Veriler alınamadı"
+                _benimYillar.value = _benimYillar.value.copy(yukleniyor = false, hata = m)
+                _taleplerim.value = _taleplerim.value.copy(yukleniyor = false, hata = m)
+            }
+        }
+    }
+
+    fun talepGonder(t: Talep, tamam: () -> Unit) = talepIslemi {
+        if (zorunluGuncelleme) throw IslemHatasi("Bu sürüm artık kullanılamıyor. Güncel uygulamayı indirin.")
+        withContext(Dispatchers.IO) { kap.calisan.gonder(t) }
+        mesaj("Talebiniz gönderildi")
+        tamam()
+    }
+
+    fun talepGeriCek(t: Talep) = talepIslemi {
+        withContext(Dispatchers.IO) { kap.calisan.geriCek(t) }
+        mesaj("Talep geri çekildi")
+    }
+
     private companion object {
         const val GUN_MS = 24L * 60 * 60 * 1000
+        const val TAZELEME_MS = 5L * 60 * 1000
     }
 }

@@ -1,0 +1,371 @@
+{
+  "biber": "mNM1F/20bKo3r06zzLqddWQjoONgH7CPZ4m+0QEQTtU=",
+  "K": "0ouRkhu8vZ4V1+Qozy3wuzHRJ/k2IeXlhZRBW60v1oM=",
+  "simdi": "2026-12-31T12:00:00+03:00",
+  "hesaplar": [
+    {
+      "kullanici": "90011",
+      "sifre": "90011",
+      "gecici": true,
+      "h": "ae7cf341c572dfdd7252def95c9f88663770b7e952f94adc724a77c99499f535",
+      "Kp": "Fbcfd6p8cpZ3uypnOSAx289HarSgfGgoWpZr0we8LOo=",
+      "pid": "aec0d8ebbddd41a2099c9515fa7b9b84",
+      "erisim": {
+        "token": "github_pat_TEST_KISISEL",
+        "kisisel_repo": "ornek/fm-kisisel",
+        "hesap_repo": "ornek/fm-hesap",
+        "pid": "aec0d8ebbddd41a2099c9515fa7b9b84",
+        "ad": "İPEK ÖRNEK"
+      },
+      "meta": {
+        "kullanici": "90011",
+        "ad": "İPEK ÖRNEK",
+        "rol": "calisan",
+        "Kp": "Fbcfd6p8cpZ3uypnOSAx289HarSgfGgoWpZr0we8LOo=",
+        "pid": "aec0d8ebbddd41a2099c9515fa7b9b84"
+      }
+    },
+    {
+      "kullanici": "90012",
+      "sifre": "Kalici-1234",
+      "gecici": false,
+      "h": "2559ca36277a33833b94eb3d8143991cc59df5a99dba376e9c9aa4d1157f4356",
+      "Kp": "BPEibeyD4WwngbjwgLgtgkFEZP+A9PaHgievIC8oFXA=",
+      "pid": "315ca34724dd92715dd025c7ad568f89",
+      "erisim": {
+        "token": "github_pat_TEST_KISISEL",
+        "kisisel_repo": "ornek/fm-kisisel",
+        "hesap_repo": "ornek/fm-hesap",
+        "pid": "315ca34724dd92715dd025c7ad568f89",
+        "ad": "GÖKÇE DENEME"
+      },
+      "meta": {
+        "kullanici": "90012",
+        "ad": "GÖKÇE DENEME",
+        "rol": "calisan",
+        "Kp": "BPEibeyD4WwngbjwgLgtgkFEZP+A9PaHgievIC8oFXA=",
+        "pid": "315ca34724dd92715dd025c7ad568f89",
+        "yerleske": "M2"
+      }
+    }
+  ],
+  "hesaplar_json": "{\n  \"surum\": 1,\n  \"hesaplar\": [\n    {\n      \"h\": \"2559ca36277a33833b94eb3d8143991cc59df5a99dba376e9c9aa4d1157f4356\",\n      \"salt\": \"P41qYKkVAdHRXtfySF3i2g==\",\n      \"iter\": 210000,\n      \"iv\": \"2pNh6wig4ZU3wmTf\",\n      \"ct\": \"0t6AJwXzKa53VPlXsXAIJ39lz7nPzztaXvI09h+PEXcu/1WbvFmT4xAQg4q+2f93xuxaKBoqBtmqSmeNOs9xlErzb4hi6E83sW7IdISnx2tJq1gORw0hoeY=\",\n      \"gecici\": false,\n      \"son_gecerlilik\": null,\n      \"erisim_iv\": \"GQrkl+vKTvhnuycI\",\n      \"erisim\": \"8iHylCqosm09viTGZF7b5w42QH01DXdQe5d+J5e3kc+JRXMupL6NIsg7oNz2tpnNw/gfJXDGLmCoq58M4qikmqEevK/h4bgoyZX7DWW0gi+GsHllla1LgnjoFhYhQMS2QVo6nc7YjoWKaIKPHXTx4dojxtXzW9IZ2+2xg0a+LoGikoY3bW8HCd3opO5DnLVohNoPVoMANECAPyNRNOQ208dE17YtsphjS5utEW/c95YPoA==\",\n      \"meta_iv\": \"ZjcbcZ4GKsimrh+9\",\n      \"meta\": \"MEz1aKFYcdP7ivpL8e8iKAnwD6BLtsWI+xBtCtm3XwF/wHRAsTWYesMB8Pb+YRWBG+JKzT+TJD/iDU9vr8mbnMowQIOu40nhkrdZ6VwEke+PVa/3pXuH4L381FdPsIol9mw+d7Y5hgC3L4xlrS5htSK/B4X0DATe8k2u7jYz7SRixGinkuDPhYNTRvVyUw/aWq8vRDhorVrgGnVg9sTnVmCChUD/33KnYfF4ThLESeRrcTloWYYwOg==\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    },\n    {\n      \"h\": \"ae7cf341c572dfdd7252def95c9f88663770b7e952f94adc724a77c99499f535\",\n      \"salt\": \"ofetnSe7QU6WlEkeaLBPag==\",\n      \"iter\": 210000,\n      \"iv\": \"jXpME4VnKU8P1Pq+\",\n      \"ct\": \"h7/QeXhTPFDwB3JoTvHpjks+aNWcUtP1N1p60I7mdZ80ODjZyu6a9zlBMSxiYfCuTbmEXN0fAz4MGL1WG0zmbYokmQVqz6ccEoqircVoIpOiilRzBl3/b/4=\",\n      \"gecici\": true,\n      \"son_gecerlilik\": \"2027-01-07T12:00:00+03:00\",\n      \"erisim_iv\": \"erEJFjoYlXTWYKkH\",\n      \"erisim\": \"go/hPoWrG5gyAiGvPwgUOpzqCwp3wxKD9GR96I73gwjk4jPVSVE1TfSrg8j59l9WmRl9ixTV60ZtHIpYCuX2aOzjwiJHeMiXLpw23kpTEcukqR657CITzZbVun8JV35rYTfjfk3H718ag1/Udp0dvEqLkel9lFJef1eHevhXEABIdnpzbINFDzqFm3W0usdtLxRa8PJlmjMunCVEF4UdsW4TjL6Byq117QO/9OCEOyM=\",\n      \"meta_iv\": \"s5pDwmHwHrKNyuXF\",\n      \"meta\": \"aR2iANgsbwnzy5ba+NyHqfCOJ6y+pmaAKAnlZTeQp0VEssEI4h46OlQk+OAyW2oeiKkaW62+GphV/+c8FZ3yaKyfCG8wvzTtG0r2y0ieg7Woyawct8Fk8+90oDmU6uRCbY2nxw0ZEcqe42kXV6PnX/ECk1bYozVcZmJ5GkeHeSigR5QBigBHxEuRDAVNfr73kabEEH6kpq9Ax6rSAEjUbsn/uMqFdw==\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    }\n  ]\n}\n",
+  "erisim_enc": {
+    "surum": 1,
+    "iv": "vh3EsmcxffB/8via",
+    "ct": "IYzXC84kERex+48AZMOXtg87HO7NYpAYDl9wEb3qoFT/tU6EcxWL7uEjvNUcKKcgQ3dmdWgFPSqTDJaZ9ixqaRW1tDdcTdgTP70P9SyY6AY2IA6T6WycysJav+4SAUb4j8RHrslOxnMtAkPauqQVxrMLBkB2lQ7d2lsiSRQjuqut45f733xHcrZtHLuLY2HdvCR4JdFG/v1AezrNftGU4T9Ef3Jx7qWZoIoWEbgok3z0FbL51HMunTcIyH9IKvEU/X7FpMNLxiosw0kIm+jxlrao4frYgbU="
+  },
+  "erisim_beklenen": {
+    "token": "github_pat_TEST_SAHTE",
+    "veri_repo": "ornek/fm-veri",
+    "ayar_repo": "ornek/fm-ayar",
+    "kisisel": {
+      "token": "github_pat_TEST_KISISEL",
+      "kisisel_repo": "ornek/fm-kisisel",
+      "hesap_repo": "ornek/fm-hesap"
+    }
+  },
+  "dosyalar": [
+    {
+      "yol": "k/aec0d8ebbddd41a2099c9515fa7b9b84/2026.json",
+      "kullanici": "90011",
+      "Kp": "Fbcfd6p8cpZ3uypnOSAx289HarSgfGgoWpZr0we8LOo=",
+      "zarf": "{\"surum\":1,\"iv\":\"Y0htAp47BUeTTaRg\",\"ct\":\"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\"}\n",
+      "beklenen": {
+        "surum": 1,
+        "yil": 2026,
+        "guncelleme": "2026-12-31T12:00:00+03:00",
+        "kayitlar": [
+          {
+            "id": "aaaa0002",
+            "yerleske": "M2",
+            "tarih": "2026-12-01",
+            "baslangic": "16:30",
+            "bitis": "18:00",
+            "ertesi_gun": false,
+            "sure_dk": 90,
+            "telafi_turu": "ACİL DURUM NÖBETİ",
+            "aciklama": "Hat arızası – şalt \"B\"",
+            "giren_ad": "ÇINAR AMİR"
+          },
+          {
+            "id": "aaaa0003",
+            "yerleske": "M2",
+            "tarih": "2026-12-05",
+            "baslangic": "08:00",
+            "bitis": "10:30",
+            "ertesi_gun": false,
+            "sure_dk": 150,
+            "telafi_turu": "ACİL DURUM NÖBETİ",
+            "aciklama": "Hat arızası – şalt \"B\"",
+            "giren_ad": "ÇINAR AMİR"
+          },
+          {
+            "id": "aaaa0004",
+            "yerleske": "M2",
+            "tarih": "2026-12-05",
+            "baslangic": "20:00",
+            "bitis": "22:00",
+            "ertesi_gun": false,
+            "sure_dk": 120,
+            "telafi_turu": "ACİL DURUM NÖBETİ",
+            "aciklama": "Hat arızası – şalt \"B\"",
+            "giren_ad": "ÇINAR AMİR"
+          }
+        ]
+      }
+    },
+    {
+      "yol": "k/aec0d8ebbddd41a2099c9515fa7b9b84/profil.json",
+      "kullanici": "90011",
+      "Kp": "Fbcfd6p8cpZ3uypnOSAx289HarSgfGgoWpZr0we8LOo=",
+      "zarf": "{\"surum\":1,\"iv\":\"GbCP08whITYOmf4b\",\"ct\":\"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\"}\n",
+      "beklenen": {
+        "surum": 1,
+        "sicil": "90011",
+        "ad": "İPEK ÖRNEK",
+        "yerleske": "M2",
+        "guncelleme": "2026-12-31T12:00:00+03:00",
+        "sorumlular": [
+          {
+            "id": "480177e860b9085d6327ff98f61ca70c",
+            "ad": "ÇINAR AMİR",
+            "rol": "personel"
+          },
+          {
+            "id": "0ccf37cced2ba972b5b2451f31b3dbcd",
+            "ad": "ŞULE YÖNETİCİ",
+            "rol": "yonetici"
+          }
+        ]
+      }
+    }
+  ],
+  "h_ornekleri": [
+    {
+      "kullanici": "90011",
+      "h": "ae7cf341c572dfdd7252def95c9f88663770b7e952f94adc724a77c99499f535"
+    },
+    {
+      "kullanici": " 90012 ",
+      "h": "2559ca36277a33833b94eb3d8143991cc59df5a99dba376e9c9aa4d1157f4356"
+    },
+    {
+      "kullanici": "90999",
+      "h": "9fc132afe72de7a24d18f63093ab4cbce43dee40e7c926b5f3c1ed313316a1c6"
+    }
+  ],
+  "sorumlu_ornekleri": [
+    {
+      "kullanici": "90001",
+      "id": "0ccf37cced2ba972b5b2451f31b3dbcd"
+    },
+    {
+      "kullanici": "90002",
+      "id": "480177e860b9085d6327ff98f61ca70c"
+    },
+    {
+      "kullanici": "90003",
+      "id": "afe40fe2af40ad8e6080c12e649ac245"
+    },
+    {
+      "kullanici": "90004",
+      "id": "91a8b0ea9aff02a1fb02773cbc45f18f"
+    }
+  ],
+  "kullanicilar_json": "{\n  \"kullanicilar\": [\n    {\n      \"h\": \"7a3c02dc676d20e64e53f654aa5a211e02d871715fc1755bb80deefd22428b38\",\n      \"salt\": \"VsWiDxxs4A7ekhZIBB3KBw==\",\n      \"iter\": 210000,\n      \"iv\": \"7tla//0nTBxUPiLQ\",\n      \"ct\": \"112oKLsY7cWOYnzOk1fkBsp7sOaKXXmWWzVw7dwHJuHKhRMPSR6xglDJiC1+WQKA2d+NLrt3QBR1OgYsFpzCr8mBjtC8h+4nbfA8KtSdIWLVxJ1CZCI0eQ==\",\n      \"gecici\": false,\n      \"son_gecerlilik\": null,\n      \"meta_iv\": \"FqnKrpksZBL8X9pi\",\n      \"meta\": \"x5zmHGzQw276WbpHfIv7NAPZzsd4TB85x9NIPBTnI2XPPuYzZF+7SaDx/6V8/dSLae7VkA8FtOq4WlZ6HlRfps7RqxB9UMKe\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    },\n    {\n      \"h\": \"8343b9ee9ace5988507b5afb3c168afe5e9e7280f3e6eea47f774b90a0b2458c\",\n      \"salt\": \"XMNrbVq3VQCcgPxEPJLzTQ==\",\n      \"iter\": 210000,\n      \"iv\": \"6KPZl7gRCZalrISH\",\n      \"ct\": \"VLQZvI0627XtxgL62THB1gpZKscuuFEDCVlt+EXSUVvzjWG0zPS99/3fKsQ4xxmwbPqNAUZCRYmiGQZPRirFDx4BMsJbNpenMVZdgLScX82+xO+VCQHXJQ==\",\n      \"gecici\": false,\n      \"son_gecerlilik\": null,\n      \"meta_iv\": \"lv5746gQXvtFMDPM\",\n      \"meta\": \"n+K4yp8IWR+/fqbxCngSd9CvCXrk4vDwLaoLyMMFlGChT0Ui1yi4AP8UpWADfgxGjhI9BpVJWKDlUhTtDm2SB/IbmXhjitLHd4s=\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    },\n    {\n      \"h\": \"c05143a4b22e2ca5b03d8ad676ca017e187e4cbb6d596d2fdb26df501a293f3a\",\n      \"salt\": \"56B5d40dCWbxfL/ZCrMg0g==\",\n      \"iter\": 210000,\n      \"iv\": \"ijncxos4fqFoVXlz\",\n      \"ct\": \"u1krBf5EtxSSn7xwIp9VqNlP7yRzscGVbIQfvpza4HDxzrIAMtJ//4UTR7mcofDS69k/KZ2EIx1RfRkJBu7aR718VJpboLseEuHRgKTBqpXr4aObzI5T9Q==\",\n      \"gecici\": false,\n      \"son_gecerlilik\": null,\n      \"meta_iv\": \"vdZI414gjUgqOp6W\",\n      \"meta\": \"kpiqUfntbt7x46oogxn63AXSQGmLUoJODsNsMzi/biruNHyHvzPbpX8btPu+16rZnKEH2GzzaVS+uvXlRgzUgiw+zUkVzLDv0NtQy1QVPg==\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    },\n    {\n      \"h\": \"eaac7e625f6d0d0a0d71b09ed87dcd9ddaf8352cde3fd1dc14eb5b467da2697a\",\n      \"salt\": \"O//YBvg/ZnLEbRl/dd2xUg==\",\n      \"iter\": 210000,\n      \"iv\": \"Pfw8eE4LO3QOCRiK\",\n      \"ct\": \"+QKTZyP8wNtsV+j6DijHWjN+TySOuUKSB8TSZsy6iq23xA+GXTprDa4UHwS5Erozi587Uz1HvAfhEoBo3DsZsSNnxFjQpZ3fCMEbKcshd7XQmlS6ewQkQQ==\",\n      \"gecici\": true,\n      \"son_gecerlilik\": \"2027-01-07T12:00:00+03:00\",\n      \"meta_iv\": \"OPbJuspdpO+aPUbX\",\n      \"meta\": \"WGF6GLd1gFSJ4z3kTRH+0i/lJm43uYRgu6/tZBmmpQzVHJW8DSoFKzjT6iYt4rR5+aLFjo/gDL9IhBKZPvxF6rLMnHkakm1evvt4Xbrz+RVpNJiLHg==\",\n      \"guncelleme\": \"2026-12-31T12:00:00+03:00\"\n    }\n  ],\n  \"surum\": 2\n}\n",
+  "fm_veri": {
+    "personel.json": {
+      "guncelleme": "2026-12-01T10:00:00+03:00",
+      "personel": [
+        {
+          "sicil": "90001",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M2",
+          "aktif": true
+        },
+        {
+          "sicil": "90002",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M2",
+          "aktif": true
+        },
+        {
+          "sicil": "90003",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M7",
+          "aktif": true
+        },
+        {
+          "sicil": "90004",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M2",
+          "aktif": true
+        },
+        {
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M2",
+          "aktif": true
+        },
+        {
+          "sicil": "90012",
+          "ad": "UYDURMA KİŞİ",
+          "yerleske": "M7",
+          "aktif": true
+        }
+      ]
+    },
+    "kayitlar/2025-12/90002.json": {
+      "surum": 1,
+      "kullanici": "90002",
+      "kayitlar": [
+        {
+          "id": "aaaa0001",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2025-12-31",
+          "baslangic": "22:00",
+          "bitis": "01:00",
+          "ertesi_gun": true,
+          "sure_dk": 180,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        }
+      ]
+    },
+    "kayitlar/2026-11/90002.json": {
+      "surum": 1,
+      "kullanici": "90002",
+      "kayitlar": [
+        {
+          "id": "aaaa0002",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-11-30",
+          "baslangic": "16:30",
+          "bitis": "18:00",
+          "ertesi_gun": false,
+          "sure_dk": 90,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        }
+      ]
+    },
+    "kayitlar/2026-12/90002.json": {
+      "surum": 1,
+      "kullanici": "90002",
+      "kayitlar": [
+        {
+          "id": "aaaa0004",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-12-05",
+          "baslangic": "20:00",
+          "bitis": "22:00",
+          "ertesi_gun": false,
+          "sure_dk": 120,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        },
+        {
+          "id": "aaaa0003",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-12-05",
+          "baslangic": "08:00",
+          "bitis": "10:30",
+          "ertesi_gun": false,
+          "sure_dk": 150,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        },
+        {
+          "id": "aaaa0002",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-12-01",
+          "baslangic": "16:30",
+          "bitis": "18:00",
+          "ertesi_gun": false,
+          "sure_dk": 90,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-21T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-21T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        },
+        {
+          "id": "aaaa0005",
+          "yerleske": "M2",
+          "sicil": "90011",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-12-06",
+          "baslangic": "08:00",
+          "bitis": "10:00",
+          "ertesi_gun": false,
+          "sure_dk": 120,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": true
+        },
+        {
+          "id": "aaaa0006",
+          "yerleske": "M2",
+          "sicil": "90012",
+          "ad": "UYDURMA KİŞİ",
+          "tarih": "2026-12-07",
+          "baslangic": "08:00",
+          "bitis": "10:00",
+          "ertesi_gun": false,
+          "sure_dk": 120,
+          "telafi_turu": "ACİL DURUM NÖBETİ",
+          "aciklama": "Hat arızası – şalt \"B\"",
+          "giren": "90002",
+          "giren_ad": "ÇINAR AMİR",
+          "giris_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleme_zamani": "2026-12-20T10:00:00+03:00",
+          "guncelleyen": "90002",
+          "silindi": false
+        }
+      ]
+    }
+  }
+}

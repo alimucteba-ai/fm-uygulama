@@ -32,6 +32,7 @@ private object Rota {
     const val AYARLAR = "ayarlar"
     const val KULLANICILAR = "kullanicilar"
     const val SIFRE = "sifre"
+    const val TALEPLER = "talepler"
 }
 
 @Composable
@@ -46,7 +47,7 @@ fun UygulamaKoku(vm: AnaViewModel) {
         when (val d = durum) {
             is UygulamaDurumu.Yukleniyor -> YukleniyorKutusu("Oturum denetleniyor…")
             is UygulamaDurumu.Giris -> GirisEkrani(vm, d.mesaj)
-            is UygulamaDurumu.Hazir -> AnaNavigasyon(vm, d.oturum)
+            is UygulamaDurumu.Hazir -> if (d.oturum.calisan) CalisanNavigasyon(vm, d.oturum) else AnaNavigasyon(vm, d.oturum)
             is UygulamaDurumu.SifreBelirle -> YeniSifreEkrani(vm, d.kullanici, d.ad)
         }
         SnackbarHost(
@@ -84,6 +85,7 @@ private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
                 raporaGit = { nav.navigate(Rota.RAPOR) },
                 ayarlaraGit = { nav.navigate(Rota.AYARLAR) },
                 kullanicilaraGit = { nav.navigate(Rota.KULLANICILAR) },
+                taleplereGit = { nav.navigate(Rota.TALEPLER) },
             )
         }
         composable(Rota.PERSONEL) {
@@ -144,6 +146,9 @@ private fun AnaNavigasyon(vm: AnaViewModel, oturum: Oturum) {
         }
         composable(Rota.KULLANICILAR) {
             KullanicilarEkrani(vm = vm, oturum = oturum, geri = { nav.popBackStack() })
+        }
+        composable(Rota.TALEPLER) {
+            TaleplerEkrani(vm = vm, geri = { nav.popBackStack() }, formaGit = { nav.navigate(Rota.FM) })
         }
         composable(Rota.SIFRE) {
             SifreDegistirEkrani(vm = vm, sicil = oturum.kullanici, geri = { nav.popBackStack() })

@@ -55,6 +55,20 @@ class YerelDepo(context: Context) {
         blobDizin.listFiles()?.forEach { if (it.name !in kalacak && !it.name.endsWith(".tmp")) it.delete() }
     }
 
+    // ---- Kişisel depo zarfları (sha → şifreli zarf; TASARIM §12.5)
+    private val kisiselBlobDizin = File(kokDizin, "kisisel-blob")
+
+    fun kisiselBlobOku(sha: String): String? {
+        val f = File(kisiselBlobDizin, guvenliAd(sha))
+        return if (f.exists()) f.readText(Charsets.UTF_8) else null
+    }
+
+    fun kisiselBlobYaz(sha: String, icerik: String) = yazAtomik(File(kisiselBlobDizin, guvenliAd(sha)), icerik)
+
+    fun kisiselBlobTemizle(kalacak: Set<String>) {
+        kisiselBlobDizin.listFiles()?.forEach { if (it.name !in kalacak && !it.name.endsWith(".tmp")) it.delete() }
+    }
+
     fun kuyrukOku(): List<KuyrukOgesi> {
         if (!kuyrukDosyasi.exists()) return emptyList()
         return try {

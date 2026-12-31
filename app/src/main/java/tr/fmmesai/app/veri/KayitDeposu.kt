@@ -43,7 +43,12 @@ class KayitDeposu(
     private val _yetkisiz = MutableStateFlow<Set<String>>(emptySet())
     val yetkisiz: StateFlow<Set<String>> = _yetkisiz.asStateFlow()
 
-    private fun oturum(): Oturum = oturumSaglayici() ?: throw IllegalStateException("Oturum açık değil")
+    private fun oturum(): Oturum {
+        val o = oturumSaglayici() ?: throw IllegalStateException("Oturum açık değil")
+        // Personel (calisan) veri deposuna hiçbir yoldan erişemez (TASARIM §12.1).
+        if (o.calisan) throw IslemHatasi("Bu işlem için yetkiniz yok.")
+        return o
+    }
 
     /** Kullanıcının yerleşkesi: meta + cihazdaki son personel listesi (TASARIM §9.2). */
     fun yerleskeBilgisi(o: Oturum = oturum()): YerleskeKurallari.Bilgi =
@@ -226,6 +231,33 @@ class KayitDeposu(
         )
     }
 
+    // ------------------------------------------------------------------ kişisel depo eşitlemesi (TASARIM §12.5)
+
+    /** Depodaki güncel personel listesi ve verilen yılların tüm kayıtları. Kuyruk katılmaz; ağ hatası çağırana çıkar. */
+    internal suspend fun yayinVerisi(yillar: List<Int>): Pair<List<Personel>, List<Kayit>> {
+        val o = oturum()
+        val personel = github.dosyaOku(o.token, o.veriRepo, "personel.json")
+            ?.let { fmJson.decodeFromString(PersonelDosyasi.serializer(), it.icerik).personel }
+            ?: throw IslemHatasi("Personel listesi okunamadı.")
+        val agac = github.agacListele(o.token, o.veriRepo)
+        // Ağaç okunamadıysa boş gelir; herkese boş liste yayımlanmasın.
+        if (agac.none { it.yol == "personel.json" }) throw IslemHatasi("Veri deposu okunamadı.")
+        val kayitlar = agac
+            .filter { d -> KAYIT_YOLU.matches(d.yol) && yillar.any { d.yol.startsWith("kayitlar/$it-") } }
+            .flatMap { d ->
+                val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { yerel.blobYaz(d.sha, it) }
+                FmKurallari.kayitlariOku(icerik)
+            }
+        return personel to kayitlar
+    }
+
+    /** Ayın depodaki kayıtları (önbellek ve kuyruk olmadan); ağ hatası çağırana çıkar. */
+    internal suspend fun ayKayitlariTaze(ay: String): List<Kayit> {
+        val o = oturum()
+        return github.klasorListele(o.token, o.veriRepo, "kayitlar/$ay")
+            .flatMap { FmKurallari.kayitlariOku(github.dosyaOku(o.token, o.veriRepo, it)?.icerik) }
+    }
+
     /** Çakışma kontrolü için karşılaştırma kümesi: yönetici tüm dosyalar, personel kendi dosyası. */
     suspend fun cakismaKontrolu(yeni: Kayit): List<Kayit> {
         val o = oturum()
@@ -266,7 +298,7 @@ class KayitDeposu(
 
     /** Bekleyen tüm kayıtları göndermeyi dener. Ağ hatasında durur. Yerleşke yetkisi olmayanlar kuyrukta kalır. */
     suspend fun kuyruguGonder(): GonderimRaporu {
-        val o = oturumSaglayici() ?: return GonderimRaporu(0, _kuyruk.value.size, null)
+        val o = oturumSaglayici()?.takeIf { !it.calisan } ?: return GonderimRaporu(0, _kuyruk.value.size, null)
         return kuyrukKilidi.withLock {
             var gonderilen = 0
             var sonHata: String? = null

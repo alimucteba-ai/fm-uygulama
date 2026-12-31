@@ -4,8 +4,11 @@ import android.app.Application
 import okhttp3.OkHttpClient
 import tr.fmmesai.app.kripto.CihazKasasi
 import tr.fmmesai.app.veri.AyarDeposu
+import tr.fmmesai.app.veri.CalisanDepo
 import tr.fmmesai.app.veri.GitHubIstemci
+import tr.fmmesai.app.veri.HesapDeposu
 import tr.fmmesai.app.veri.KayitDeposu
+import tr.fmmesai.app.veri.KisiselDepo
 import tr.fmmesai.app.veri.KullaniciYonetimi
 import tr.fmmesai.app.veri.OturumYoneticisi
 import tr.fmmesai.app.veri.YerelDepo
@@ -33,7 +36,10 @@ class Kap(app: Application) {
     val yerel = YerelDepo(app)
     val kasa = CihazKasasi(app)
     val ayar = AyarDeposu(github, yerel)
-    val oturum = OturumYoneticisi(github, ayar, kasa, yerel)
+    val hesaplar = HesapDeposu(github, ayar)
+    val oturum = OturumYoneticisi(github, ayar, kasa, yerel, hesaplar)
     val kayitDeposu = KayitDeposu(github, yerel) { oturum.oturum }
-    val kullaniciYonetimi = KullaniciYonetimi(ayar, oturum)
+    val kisisel = KisiselDepo(github, yerel, ayar, hesaplar, kayitDeposu, oturum::ayarRepo, { oturum.oturum })
+    val calisan = CalisanDepo(github, yerel, { oturum.oturum })
+    val kullaniciYonetimi = KullaniciYonetimi(ayar, oturum, hesaplar, kisisel)
 }

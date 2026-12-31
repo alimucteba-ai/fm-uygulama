@@ -3,6 +3,8 @@ package tr.fmmesai.app.veri
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import tr.fmmesai.app.kripto.HesapKripto
+import tr.fmmesai.app.kripto.KisiselErisim
 
 /** Ortak JSON ayarı: bilinmeyen alanlar yok sayılır, varsayılanlar yazılır. */
 val fmJson = Json {
@@ -71,8 +73,14 @@ data class Oturum(
     val ayarRepo: String? = null,
     /** v3: meta'da yöneticinin atadığı yerleşke (yoksa personel.json'dan hesaplanır, TASARIM §9.2). */
     val metaYerleske: String? = null,
+    /** Kişisel depo erişimi (TASARIM §12.2); kurulmamışsa null. calisan'da tek erişim budur (k, token, veriRepo boştur). */
+    val kisisel: KisiselErisim? = null,
+    /** Yalnız calisan: kişisel anahtar (Base64) ve klasör kimliği. */
+    val kp: String? = null,
+    val pid: String? = null,
 ) {
     val yonetici: Boolean get() = rol == "yonetici"
+    val calisan: Boolean get() = rol == HesapKripto.ROL
 }
 
 /** Çevrimdışı kuyruk öğesi. islem: ekle | guncelle | sil; yapan: işlemi yapan kullanıcı. */
