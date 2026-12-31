@@ -203,7 +203,7 @@ internal fun CalisanAnaIcerik(
                 dosya?.guncelleme?.takeIf { it.isNotEmpty() }?.let {
                     item {
                         Text(
-                            "Liste güncelliği: ${tarihSaatMetni(it)}",
+                            "Listede son değişiklik: ${tarihSaatMetni(it)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
