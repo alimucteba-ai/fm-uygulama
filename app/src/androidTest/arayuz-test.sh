@@ -39,7 +39,7 @@ calistir() { # gezinme boyut yoğunluk yazı ad yatay(1/0)
   fi
 }
 
-for g in 3tus hareket; do
+for g in ${GEZINME:-3tus hareket}; do
   [ "$g" = hareket ] && [ "$api" -lt 29 ] && continue # hareketle gezinme Android 10 ile geldi
   calistir $g 720x1280 320 1.0 360x640 0
   calistir $g 720x1280 320 1.5 360x640 0

@@ -65,7 +65,8 @@ class CalisanUctanUcaTest {
     private val sifre = "Deneme123"
 
     private inner class Cihaz {
-        val yerel = YerelDepo(SahteContext(klasor.newFolder()))
+        val dizin = klasor.newFolder()
+        val yerel = YerelDepo(SahteContext(dizin))
         val kasa = BellekKasa()
         val github = GitHubIstemci(gh.istemci)
         val ayar = AyarDeposu(github, yerel)
@@ -201,7 +202,9 @@ class CalisanUctanUcaTest {
         }
         assertEquals("", o.k); assertEquals("", o.token); assertEquals("", o.veriRepo)
         // cihazda duran her şey (kasa + dosyalar): K, ana token, başkasının bilgisi yok
-        val iz = c.kasa.icerik.values.joinToString() + klasor.root.walk().filter { it.isFile && c.yerel.let { _ -> true } }.joinToString { "" }
+        val dosyalar = c.dizin.walk().filter { it.isFile }.toList()
+        assertTrue("önbellek yazılmış olmalı", dosyalar.any { "2026.json" in it.name })
+        val iz = c.kasa.icerik.values.joinToString() + dosyalar.joinToString { it.name + it.readText() }
         for (gizli in listOf(FmKripto.b64(k), "\"ANA\"", baska, "DENEME BAŞKA", d.oy.oturum!!.pid!!)) assertFalse(gizli, iz.contains(gizli))
         // şifreli dosyalar kişinin anahtarıyla açılmaz
         val kp = FmKripto.b64Coz(o.kp!!)
@@ -477,7 +480,7 @@ class CalisanUctanUcaTest {
         val t2 = duzeltme("a", bit = "20:00")
         c.calisan.gonder(t2)
         val g2 = amir.kisisel.talepler().first { it.bekliyor }
-        gh.yazmadanOnce = { runBlocking { } ; cakisanGeriCekme(c, t2) }
+        gh.yazmadanOnce = { cakisanGeriCekme(c, t2) }
         hataBekle("geri çekilmiş") { amir.kisisel.reddet(g2, "x") }
         assertEquals(listOf(TalepKurallari.RET, TalepKurallari.GERI), c.calisan.talepler().deger.map { it.durum }.sortedDescending())
     }
@@ -509,7 +512,7 @@ class CalisanUctanUcaTest {
         val yId = c.calisan.profil().deger!!.sorumlular.first { it.rol == "yonetici" }.id
         c.calisan.gonder(hatirlatma(yId, no = 3, tarih = "2026-06-14"))
         assertEquals("yöneticiye giden amire görünmez", 1, amir.kisisel.talepler().size)
-        assertEquals(1, y.kisisel.acikTalep.value.let { _ -> y.kisisel.talepler().count { it.bekliyor } })
+        assertEquals(1, y.kisisel.talepler().count { it.bekliyor })
     }
 
     @Test
