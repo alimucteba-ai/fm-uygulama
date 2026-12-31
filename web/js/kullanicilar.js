@@ -97,7 +97,7 @@ export function rolDegistir(o, satir, yeniRol) {
     const k = K.b64Coz(o.k);
     const meta0 = satir.meta;
     if (!meta0) throw new IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); telefondan veya PC'den değiştirin.");
-    await kullaniciGuncelle(o.token, o.ayarRepo, `ayar: rol ${meta0.kullanici}`, satir.kayit.h, async (dosya) => {
+    await kullaniciGuncelle(o.token, o.ayarRepo, satir.kayit.h, async (dosya) => {
       const satirlar = await satirlariKur(dosya.kullanicilar, k);
       const hata = yetkiKorumasi(satirlar, satir.kayit.h, o.h, yeniRol);
       if (hata) throw new IslemHatasi(hata);
@@ -116,7 +116,7 @@ export function yerleskeAta(o, satir, yerleske) {
     if (!meta0) throw new IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); telefondan veya PC'den değiştirin.");
     const yeni = yerleskeNormal(yerleske);
     if (yeni && !YERLESKELER.includes(yeni)) throw new IslemHatasi(`Geçersiz yerleşke: ${yeni}`);
-    await kullaniciGuncelle(o.token, o.ayarRepo, `ayar: yerleske ${meta0.kullanici}`, satir.kayit.h, async (dosya) => {
+    await kullaniciGuncelle(o.token, o.ayarRepo, satir.kayit.h, async (dosya) => {
       const mevcut = dosya.kullanicilar.find((x) => String(x.h).toLowerCase() === String(satir.kayit.h).toLowerCase());
       if (!mevcut) throw new IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).");
       let guncel = null;
@@ -135,8 +135,7 @@ export function sil(o, satir) {
   return agla("Kullanıcı silme", async () => {
     yonetici(o);
     const k = K.b64Coz(o.k);
-    const etiket = satir.meta?.kullanici ?? "h:" + String(satir.kayit.h).slice(0, 8);
-    await kullaniciGuncelle(o.token, o.ayarRepo, `ayar: sil ${etiket}`, satir.kayit.h, async (dosya) => {
+    await kullaniciGuncelle(o.token, o.ayarRepo, satir.kayit.h, async (dosya) => {
       const satirlar = await satirlariKur(dosya.kullanicilar, k);
       const hata = yetkiKorumasi(satirlar, satir.kayit.h, o.h, null);
       if (hata) throw new IslemHatasi(hata);

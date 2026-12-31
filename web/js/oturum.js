@@ -145,7 +145,13 @@ export async function giris(kullaniciAdi, sifre) {
 }
 
 // ---------------------------------------------------------------- fm-ayar'a kullanıcı kaydı yazma (§3.5)
-export async function kullaniciGuncelle(token, repo, mesaj, hash, hesapla) {
+/**
+ * fm-ayar herkese açıktır: commit mesajı SABİTTİR; sicil, ad veya türetilmiş değer (hash öneki dahil) içermez.
+ * Hangi işlemin yapıldığı da yazılmaz (kimin, ne yaptığı bilgisi açık depoya sızmasın).
+ */
+export const AYAR_MESAJI = "ayar: guncelle";
+
+export async function kullaniciGuncelle(token, repo, hash, hesapla) {
   for (let deneme = 0; ; deneme++) {
     const sha = await G.anaDalSha(token, repo);
     const agac = await G.commitAgaci(token, repo, sha);
@@ -162,7 +168,7 @@ export async function kullaniciGuncelle(token, repo, mesaj, hash, hesapla) {
     const yeni = await hesapla(dosya);
     const json = kullaniciDegistir(metin, hash, yeni);
     try {
-      await G.tekCommitYaz(token, repo, sha, agac, { "kullanicilar.json": json }, mesaj);
+      await G.tekCommitYaz(token, repo, sha, agac, { "kullanicilar.json": json }, AYAR_MESAJI);
       return;
     } catch (e) {
       if (!(e instanceof G.CakismaHatasi)) throw e;
@@ -177,7 +183,7 @@ export async function yeniSifreBelirle(cozum, yeniSifre) {
   if (kural) throw new IslemHatasi(kural);
   const repo = (cozum.erisim.ayar_repo && cozum.erisim.ayar_repo.trim()) || varsayilanAyarRepo();
   try {
-    await kullaniciGuncelle(cozum.erisim.token, repo, `ayar: sifre-belirle ${cozum.kullanici}`, cozum.kayit.h, async (dosya) => {
+    await kullaniciGuncelle(cozum.erisim.token, repo, cozum.kayit.h, async (dosya) => {
       const mevcut = dosya.kullanicilar.find((x) => String(x.h).toLowerCase() === cozum.kayit.h.toLowerCase());
       if (!mevcut) throw new IslemHatasi("Kullanıcı kaydınız bulunamadı. Yöneticinize başvurun.");
       if (!mevcut.gecici || mevcut.ct !== cozum.kayit.ct) throw new IslemHatasi("Kaydınız bu sırada değişti. Lütfen yeniden giriş yapın.");
@@ -198,7 +204,7 @@ export async function sifreDegistir(o, eskiSifre, yeniSifre) {
   if (eskiSifre === yeniSifre) throw new IslemHatasi("Yeni şifre eskisiyle aynı olamaz.");
   const k = K.b64Coz(o.k);
   try {
-    await kullaniciGuncelle(o.token, o.ayarRepo, `ayar: sifre-degistir ${o.kullanici}`, o.h, async (dosya) => {
+    await kullaniciGuncelle(o.token, o.ayarRepo, o.h, async (dosya) => {
       const mevcut = dosya.kullanicilar.find((x) => String(x.h).toLowerCase() === o.h.toLowerCase());
       if (!mevcut) throw new IslemHatasi("Kullanıcı kaydınız bulunamadı.");
       if (mevcut.gecici) throw new IslemHatasi("Şifreniz sıfırlanmış. Oturumu kapatıp geçici şifreyle giriş yapın.");
