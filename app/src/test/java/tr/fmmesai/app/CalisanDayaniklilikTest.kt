@@ -340,7 +340,7 @@ class CalisanDayaniklilikTest {
         kanca = null
         assertEquals("hiçbir şey silinmedi, yeniden denenebilir", 1, y.yonetim.listele().count { it.calisan })
         // İşaret yazıldıktan ve hesap silindikten sonra bağlantı kopar
-        agiKes { it.startsWith("GET") && "/fm-kisisel/git/ref/" in it && depo("fm-hesap").oku("hesaplar.json")!!.contains("\"hesaplar\": []") }
+        agiKes { it.startsWith("GET") && "/fm-kisisel/git/ref/" in it && depo("fm-hesap").oku("hesaplar.json")!!.contains("\"hesaplar\":[]") }
         y.yonetim.sil(satir)
         kanca = null
         assertEquals(0, y.yonetim.listele().count { it.calisan })
@@ -365,7 +365,7 @@ class CalisanDayaniklilikTest {
         val c = calisanAc()
         val y = yonetici()
         val d = HesapKripto.oku(depo("fm-hesap").oku("hesaplar.json")!!)
-        depo("fm-hesap").yaz("hesaplar.json", HesapKripto.yaz(d).replace("\"hesaplar\": [", "\"hesaplar\": [{\"h\":\"00\"},"))
+        depo("fm-hesap").yaz("hesaplar.json", HesapKripto.yaz(d).replace("\"hesaplar\":[", "\"hesaplar\":[{\"h\":\"00\"},"))
         assertEquals(1, y.yonetim.listele().count { it.calisan })
         assertNotNull(y.yonetim.personelUyarisi)
         c.oy.sifreDegistir(sifre, "Yenisi456")
