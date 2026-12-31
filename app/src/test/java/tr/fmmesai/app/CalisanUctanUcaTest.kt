@@ -13,15 +13,21 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import tr.fmmesai.app.kripto.DavetIcerigi
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.kripto.HesapKripto
+import tr.fmmesai.app.kripto.HesaplarDosyasi
+import tr.fmmesai.app.kripto.KisiselErisim
 import tr.fmmesai.app.kripto.KullaniciMeta
 import tr.fmmesai.app.kripto.KullanicilarDosyasi
+import tr.fmmesai.app.ui.davetMesaji
 import tr.fmmesai.app.veri.AyarDeposu
 import tr.fmmesai.app.veri.AyarKurallari
+import tr.fmmesai.app.veri.AyarKurallari.KullaniciDurumu
 import tr.fmmesai.app.veri.BaslangicSonucu
 import tr.fmmesai.app.veri.CalisanDepo
 import tr.fmmesai.app.veri.FmKurallari
+import tr.fmmesai.app.veri.GeciciGiris
 import tr.fmmesai.app.veri.GelenTalep
 import tr.fmmesai.app.veri.GirisHatasi
 import tr.fmmesai.app.veri.GirisSonucu
@@ -32,6 +38,7 @@ import tr.fmmesai.app.veri.KayitDeposu
 import tr.fmmesai.app.veri.Kayit
 import tr.fmmesai.app.veri.KaydetDurumu
 import tr.fmmesai.app.veri.KisiselDepo
+import tr.fmmesai.app.veri.KisiselKurallari
 import tr.fmmesai.app.veri.KullaniciYonetimi
 import tr.fmmesai.app.veri.OturumYoneticisi
 import tr.fmmesai.app.veri.Personel
@@ -70,7 +77,7 @@ class CalisanUctanUcaTest {
         val kasa = BellekKasa()
         val github = GitHubIstemci(gh.istemci)
         val ayar = AyarDeposu(github, yerel)
-        val hesaplar = HesapDeposu(github, ayar)
+        val hesaplar = HesapDeposu(github)
         val oy = OturumYoneticisi(github, ayar, kasa, yerel, hesaplar, sahip = "s", biber = biber)
         val kayitlar = KayitDeposu(github, yerel) { oy.oturum }
         val kisisel = KisiselDepo(github, yerel, ayar, hesaplar, kayitlar, oy::ayarRepo, { oy.oturum }, { bugun })
@@ -81,20 +88,29 @@ class CalisanUctanUcaTest {
         fun ilkGiris(sicil: String) = apply {
             runBlocking { oy.yeniSifreBelirle((oy.giris(sicil, sicil) as GirisSonucu.SifreBelirle).cozum, sifre) }
         }
+
+        /** Personel: davet mesajını yapıştırır, ilk şifreyle açar, kendi şifresini belirler. */
+        fun davetle(g: GeciciGiris, s: String = sifre) = apply {
+            runBlocking { oy.yeniSifreBelirle(oy.davetAc(davetMesaji(g.davet!!, "https://ornek"), g.kullanici, g.geciciSifre), s) }
+        }
     }
 
     private fun amirKaydi(sicil: String, ad: String, rol: String, hat: String?): Pair<String, KullaniciMeta> = sicil to KullaniciMeta(sicil, ad, rol, hat)
 
-    private fun erisimYaz(kisisel: Boolean, token: String = "ANA", kisiselToken: String = "KIS") {
+    /** PC'nin kisisel-kur / kisisel-token-yenile işi. */
+    private fun kisiselKur(token: String = "KIS") {
+        val yeni = HesapKripto.erisimSifrele(k, KisiselErisim(token, "s/fm-kisisel"))
+        val eski = depo("fm-veri").oku("personel-hesaplari.json")?.let { HesapKripto.oku(it) }
+        depo("fm-veri").yaz("personel-hesaplari.json", HesapKripto.yaz(eski?.copy(erisim = yeni) ?: HesaplarDosyasi(erisim = yeni)))
+    }
+
+    private fun hesapListesi() = HesapKripto.oku(depo("fm-veri").oku("personel-hesaplari.json")!!)
+
+    private fun erisimYaz() {
         val duz = buildJsonObject {
-            put("token", token)
+            put("token", "ANA")
             put("veri_repo", "s/fm-veri")
             put("ayar_repo", "s/fm-ayar")
-            if (kisisel) put("kisisel", buildJsonObject {
-                put("token", kisiselToken)
-                put("kisisel_repo", "s/fm-kisisel")
-                put("hesap_repo", "s/fm-hesap")
-            })
         }
         val (iv, ct) = FmKripto.sifrele(k, duz.toString())
         depo("fm-ayar").yaz("erisim.enc", buildJsonObject { put("surum", 1); put("iv", iv); put("ct", ct) }.toString())
@@ -104,11 +120,11 @@ class CalisanUctanUcaTest {
 
     @Before
     fun kur() {
-        for ((ad, acik) in listOf("fm-ayar" to true, "fm-hesap" to true, "fm-veri" to false, "fm-kisisel" to false)) {
+        for ((ad, acik) in listOf("fm-ayar" to true, "fm-veri" to false, "fm-kisisel" to false)) {
             gh.depolar["s/$ad"] = gh.Depo(acik).apply { yaz("README.md", "x") }
         }
         gh.yetkiler["ANA"] = setOf("s/fm-ayar", "s/fm-veri")
-        gh.yetkiler["KIS"] = setOf("s/fm-hesap", "s/fm-kisisel")
+        gh.yetkiler["KIS"] = setOf("s/fm-kisisel")
         val kayitlar = listOf(
             amirKaydi(yoneticiSicil, "DENEME YÖNETİCİ", "yonetici", null),
             amirKaydi(amirSicil, "DENEME AMİR İKİ", "personel", "M2"),
@@ -118,8 +134,8 @@ class CalisanUctanUcaTest {
             FmKripto.kaliciKayit(gecici, s, k, sifre, OffsetDateTime.now())
         }
         depo("fm-ayar").yaz("kullanicilar.json", FmKripto.yazJson.encodeToString(KullanicilarDosyasi.serializer(), KullanicilarDosyasi(2, kayitlar)))
-        erisimYaz(kisisel = true)
-        depo("fm-hesap").yaz("hesaplar.json", """{"surum":1,"hesaplar":[]}""")
+        erisimYaz()
+        kisiselKur()
         depo("fm-veri").yaz(
             "personel.json",
             fmJson.encodeToString(PersonelDosyasi.serializer(), PersonelDosyasi(personel = listOf(
@@ -155,11 +171,16 @@ class CalisanUctanUcaTest {
 
     private fun yonetici() = Cihaz().gir(yoneticiSicil)
 
-    /** Yönetici hesabı açar, personel ilk girişini yapar. */
-    private fun calisanAc(sicil: String = kisi): Cihaz {
-        runBlocking { assertEquals(sicil, yonetici().yonetim.ekle(sicil, "DENEME KİŞİ", "calisan").geciciSifre) }
-        return Cihaz().ilkGiris(sicil)
+    private fun davetVer(sicil: String = kisi, y: Cihaz = yonetici()): GeciciGiris = runBlocking {
+        y.yonetim.ekle(sicil, "DENEME KİŞİ", "calisan").also { assertEquals(sicil, it.geciciSifre) }
     }
+
+    private fun yeniDavet(y: Cihaz, sicil: String = kisi): GeciciGiris = runBlocking {
+        y.yonetim.sifreSifirla(y.yonetim.listele().first { it.calisan && it.meta?.kullanici == sicil })
+    }
+
+    /** Yönetici davet verir, personel kendi telefonunda açar. */
+    private fun calisanAc(sicil: String = kisi): Cihaz = Cihaz().davetle(davetVer(sicil))
 
     // ------------------------------------------------------------------ giriş ve gizlilik
 
@@ -175,11 +196,19 @@ class CalisanUctanUcaTest {
         assertEquals("değişiklik yoksa yazma yok", 0, amir.kisisel.yayimla())
         // sıra: önce hattın amiri, sonra yönetici; M7 amiri yok
         assertEquals(listOf("DENEME AMİR İKİ", "DENEME YÖNETİCİ"), c.calisan.profil().deger!!.sorumlular.map { it.ad })
-        // yeniden giriş yeni şifreyle; sicil artık şifre değil
-        Cihaz().gir(kisi)
-        hataBekle("şifre hatalı") { Cihaz().oy.giris(kisi, kisi) }
+        // çıkıştan sonra aynı telefonda kendi şifresiyle, internet olmadan da girilir; sicil artık şifre değil
+        c.oy.tamCikis()
+        assertTrue(c.dizin.walk().none { it.isFile && "2026.json" in it.name })
+        gh.agYok = true
+        hataBekle("şifre hatalı") { c.oy.giris(kisi, kisi) }
+        c.gir(kisi)
         c.oy.sifreDegistir(sifre, "Yenisi456")
-        Cihaz().gir(kisi, "Yenisi456")
+        c.oy.tamCikis()
+        hataBekle("şifre hatalı") { c.oy.giris(kisi, sifre) }
+        c.gir(kisi, "Yenisi456")
+        gh.agYok = false
+        // hesap yalnız kendi telefonundadır
+        hataBekle("şifre hatalı") { Cihaz().oy.giris(kisi, "Yenisi456") }
         Unit
     }
 
@@ -194,11 +223,11 @@ class CalisanUctanUcaTest {
         c.oy.baslangicKontrolu()
         c.calisan.profil(); c.calisan.yil(2026); c.calisan.talepler()
         val o = c.oy.oturum!!
-        // ağ: yalnız kendi klasörü ve hesap dosyası; ana token ve fm-veri/erisim.enc hiç istenmez
+        // ağ: yalnız kendi klasörü ve davet dosyası; ana token ve fm-veri/erisim.enc hiç istenmez
         assertTrue(gh.istekler.isNotEmpty())
         for (i in gh.istekler) {
             assertTrue("$i", i.token == "KIS" || i.token == null)
-            assertTrue("$i", i.repo == "s/fm-hesap" || i.repo == "s/fm-kisisel" && o.pid!! in i.yol)
+            assertTrue("$i", i.repo == "s/fm-kisisel" && o.pid!! in i.yol)
         }
         assertEquals("", o.k); assertEquals("", o.token); assertEquals("", o.veriRepo)
         // cihazda duran her şey (kasa + dosyalar): K, ana token, başkasının bilgisi yok
@@ -214,9 +243,8 @@ class CalisanUctanUcaTest {
         val kendiYolu = "k/${o.pid}/2026.json"
         assertNotNull(HesapKripto.zarfAc(kp, kendiYolu, kis.oku(kendiYolu)!!))
         assertNull("başka yola taşınan dosya açılmaz", HesapKripto.zarfAc(kp, "k/${o.pid}/2025.json", kis.oku(kendiYolu)!!))
-        val hesaplar = HesapKripto.oku(depo("fm-hesap").oku("hesaplar.json")!!)
-        for (h in hesaplar.hesaplar) assertNull(HesapKripto.metaCoz(h, kp))
-        assertNull(HesapKripto.erisimCoz(hesaplar.hesaplar.first { it.h == d.oy.oturum!!.h }, kp))
+        for (h in hesapListesi().hesaplar) assertNull(HesapKripto.metaCoz(h, kp))
+        assertNull(HesapKripto.erisimCoz(hesapListesi().erisim, kp))
         try {
             FmKripto.erisimCoz(FmKripto.erisimDosyasiOku(depo("fm-ayar").oku("erisim.enc")!!), kp)
             fail("erisim.enc açıldı")
@@ -224,21 +252,26 @@ class CalisanUctanUcaTest {
             // beklenen
         }
         // token fm-veri'ye erişemez; veri katmanı calisan'ı reddeder
-        assertNull(c.github.dosyaOku(o.kisisel!!.token, "s/fm-veri", "personel.json"))
+        for (y in listOf("personel.json", "personel-hesaplari.json")) assertNull(c.github.dosyaOku(o.kisisel!!.token, "s/fm-veri", y))
         hataBekle("yetkiniz yok") { c.kayitlar.personelGetir() }
         hataBekle("yetkiniz yok") { c.kayitlar.kaydet(kayit("z"), "ekle") }
         hataBekle("yöneticiler") { c.yonetim.listele() }
         assertEquals(0, c.kisisel.yayimla())
-        // açık depoda ve commit iletilerinde sicil/ad yok
-        val acik = depo("fm-hesap").let { h -> h.bloblar.values.joinToString() + h.commitler.values.joinToString { it.mesaj } } +
-            kis.commitler.values.joinToString { it.mesaj } + kis.dosyalar().keys.joinToString()
+        // kişisel depoda açık metin yok: içerik, dosya adları ve commit iletileri
+        val acik = kis.bloblar.values.joinToString() + kis.commitler.values.joinToString { it.mesaj } + kis.dosyalar().keys.joinToString()
         for (g in listOf(kisi, baska, "DENEME")) assertFalse(acik.contains(g))
-        assertEquals("tek commit'lik geçmiş", emptyList<String>(), depo("fm-hesap").let { it.commitler.getValue(it.ana).ebeveyn })
     }
 
     @Test
-    fun `amir hesap dosyasinda calisan yoktur`() = runBlocking {
+    fun `eski surum ve web personel hesabini gormez`() = runBlocking {
+        val ayarOnce = depo("fm-ayar").let { it.ana to it.dosyalar() }
+        val veriOnce = depo("fm-veri").dosyalar().keys
         calisanAc()
+        yonetici().kisisel.yayimla()
+        // açık depoya hiçbir şey yazılmaz; fm-veri'de eski sürümlerin okuduğu yollara yeni dosya girmez
+        assertEquals(ayarOnce, depo("fm-ayar").let { it.ana to it.dosyalar() })
+        assertEquals(veriOnce, depo("fm-veri").dosyalar().keys)
+        assertTrue(gh.istekler.none { it.token == null && it.repo != "s/fm-ayar" })
         // 1.0.11 ve web yalnız fm-ayar'a bakar: kayıt yok → giriş hatalı, amir yetkisi yok
         val kj = depo("fm-ayar").oku("kullanicilar.json")!!
         assertNull(FmKripto.kaydiBul(FmKripto.kullanicilarOku(kj), kisi))
@@ -252,8 +285,8 @@ class CalisanUctanUcaTest {
 
     @Test
     fun `kisisel depo kurulmadan mevcut kullanicilar etkilenmez`() = runBlocking {
-        erisimYaz(kisisel = false)
-        gh.depolar.remove("s/fm-hesap"); gh.depolar.remove("s/fm-kisisel")
+        depo("fm-veri").yaz("personel-hesaplari.json", null)
+        gh.depolar.remove("s/fm-kisisel")
         val y = yonetici()
         assertNull(y.oy.oturum!!.kisisel)
         assertEquals(3, y.yonetim.listele().size)
@@ -266,52 +299,149 @@ class CalisanUctanUcaTest {
         assertTrue(gh.istekler.isEmpty())
         hataBekle("şifre hatalı") { Cihaz().oy.giris("99999", "x") }
         // kurulum sonradan yapılınca açık oturum yeni erişimi alır
-        kurHesap()
-        erisimYaz(kisisel = true)
-        assertNotNull((y.oy.baslangicKontrolu() as BaslangicSonucu.Hazir).oturum.kisisel)
-        y.yonetim.ekle(kisi, "DENEME", "calisan")
-        Unit
-    }
-
-    private fun kurHesap() {
-        gh.depolar["s/fm-hesap"] = gh.Depo(true).apply { yaz("hesaplar.json", """{"surum":1,"hesaplar":[]}""") }
         gh.depolar["s/fm-kisisel"] = gh.Depo(false).apply { yaz("README.md", "x") }
+        kisiselKur()
+        assertNotNull(y.yonetim.ekle(kisi, "DENEME", "calisan").davet)
+        assertNotNull(y.oy.oturum!!.kisisel)
     }
 
     // ------------------------------------------------------------------ hesap yönetimi
 
     @Test
-    fun `sifre sifirlama anahtari ve klasoru korur, oturumu kapatir`() = runBlocking {
-        val c = calisanAc()
+    fun `yeni davet eski daveti ve telefonu gecersiz kilar, talepler tasinir`() = runBlocking {
+        val (c, amir, y) = kur1()
+        c.calisan.gonder(duzeltme("a"))
         val once = c.oy.oturum!!
-        val y = yonetici()
-        val satir = y.yonetim.listele().first { it.calisan }
-        assertEquals("calisan", satir.meta!!.rol)
-        y.yonetim.sifreSifirla(satir)
+        val g = yeniDavet(y)
+        assertEquals(KullaniciDurumu.ILK_GIRIS_BEKLENIYOR, y.yonetim.listele().single { it.calisan }.durum)
+        // eski telefon: oturum, hesap ve veri kalkar; eski şifre de açmaz
         assertTrue(c.oy.baslangicKontrolu() is BaslangicSonucu.GirisGerekli)
         assertNull(c.oy.oturum)
-        c.ilkGiris(kisi)
-        assertEquals(once.kp, c.oy.oturum!!.kp)
-        assertEquals(once.pid, c.oy.oturum!!.pid)
+        assertTrue(c.kasa.icerik.isEmpty())
+        assertTrue(c.dizin.walk().none { it.isFile && once.pid!! in it.name })
+        hataBekle("şifre hatalı") { c.oy.giris(kisi, sifre) }
+        // yeni telefon: yeni anahtar ve klasör, talep duruyor
+        val yeni = Cihaz().davetle(g)
+        assertFalse(once.kp == yeni.oy.oturum!!.kp || once.pid == yeni.oy.oturum!!.pid)
+        assertEquals(TalepKurallari.ACIK, yeni.calisan.talepler().deger.single().durum)
+        assertEquals(1, amir.kisisel.talepler().count { it.bekliyor })
+        assertEquals(listOf("s/${once.pid}"), depo("fm-kisisel").dosyalar().keys.filter { once.pid!! in it })
+        val satir = y.yonetim.listele().single { it.calisan }
+        assertEquals(KullaniciDurumu.AKTIF, satir.durum)
         y.yonetim.yerleskeAta(satir, "M7")
         y.kisisel.yayimla()
-        assertEquals(listOf("DENEME AMİR YEDİ", "DENEME YÖNETİCİ"), c.calisan.profil().deger!!.sorumlular.map { it.ad })
+        assertEquals(listOf("DENEME AMİR YEDİ", "DENEME YÖNETİCİ"), yeni.calisan.profil().deger!!.sorumlular.map { it.ad })
+        // yerleşke üçüncü davette de kalır
+        Cihaz().davetle(yeniDavet(y))
+        assertEquals("M7", y.yonetim.listele().single { it.calisan }.meta!!.yerleske)
+    }
+
+    @Test
+    fun `davet yalniz bir kez ve yalniz sahibince acilir`() = runBlocking {
+        val g = davetVer()
+        val b = davetVer(baska)
+        val c = Cihaz()
+        hataBekle("size ait değil") { c.oy.davetAc(b.davet!!, kisi, kisi) }
+        hataBekle("size ait değil") { c.oy.davetAc(g.davet!!, kisi, "90099") }
+        hataBekle("size ait değil") { c.oy.davetAc(g.davet!!, "90099", kisi) }
+        hataBekle("eksik veya bozuk") { c.oy.davetAc(g.davet!!.dropLast(1), kisi, kisi) }
+        hataBekle("eksik veya bozuk") { c.oy.davetAc("merhaba", kisi, kisi) }
+        val bozuk = g.davet!!.let { it.take(60) + (if (it[60] == 'A') 'B' else 'A') + it.drop(61) }
+        hataBekle("size ait değil") { c.oy.davetAc(bozuk, kisi, kisi) }
+        assertTrue("başarısız deneme iz bırakmaz", c.kasa.icerik.isEmpty() && c.dizin.walk().none { it.isFile })
+        // mesajlaşma uygulaması satırları bölmüş olabilir
+        val bolunmus = "Selam\n" + g.davet!!.chunked(40).joinToString("\n") + "\nkolay gelsin"
+        c.oy.yeniSifreBelirle(c.oy.davetAc(bolunmus, kisi, kisi), sifre)
+        assertEquals(kisi, c.oy.oturum!!.kullanici)
+        hataBekle("daha önce kullanılmış") { Cihaz().oy.davetAc(g.davet!!, kisi, kisi) }
+        hataBekle("daha önce kullanılmış") { c.oy.davetAc(g.davet!!, kisi, kisi) }
+        c.gir(kisi)
+        Unit
+    }
+
+    @Test
+    fun `iki telefon ayni daveti acarsa yalniz ilki tamamlar`() = runBlocking {
+        val g = davetVer()
+        val c = Cihaz(); val d = Cihaz()
+        val c1 = c.oy.davetAc(g.davet!!, kisi, kisi)
+        val d1 = d.oy.davetAc(g.davet!!, kisi, kisi)
+        c.oy.yeniSifreBelirle(c1, sifre)
+        hataBekle("daha önce kullanılmış") { d.oy.yeniSifreBelirle(d1, sifre) }
+        assertNull(d.oy.oturum)
+        assertTrue(d.kasa.icerik.isEmpty())
+        assertTrue(c.oy.baslangicKontrolu() is BaslangicSonucu.Hazir)
+    }
+
+    @Test
+    fun `eski, iptal edilmis ve suresi dolmus davet`() = runBlocking {
+        val y = yonetici()
+        val g1 = davetVer(y = y)
+        val acik = Cihaz()
+        val yarim = acik.oy.davetAc(g1.davet!!, kisi, kisi)
+        val g2 = yeniDavet(y)
+        hataBekle("iptal edilmiş") { Cihaz().oy.davetAc(g1.davet!!, kisi, kisi) }
+        hataBekle("iptal edilmiş") { acik.oy.yeniSifreBelirle(yarim, sifre) }
+        y.yonetim.sil(y.yonetim.listele().single { it.calisan })
+        hataBekle("iptal edilmiş") { Cihaz().oy.davetAc(g2.davet!!, kisi, kisi) }
+        val o = y.oy.oturum!!.kisisel!!
+        val eski = HesapKripto.davetOlustur(kisi, kisi, DavetIcerigi("p", FmKripto.b64(HesapKripto.yeniKp()), o.token, o.kisiselRepo, 1), biber)
+        hataBekle("süresi dolmuş") { Cihaz().oy.davetAc(eski, kisi, kisi) }
+    }
+
+    @Test
+    fun `davet ve ilk sifre hicbir yerde kalmaz`() = runBlocking {
+        val y = yonetici()
+        val g = davetVer(y = y)
+        val c = Cihaz().davetle(g)
+        val govde = g.davet!!.removePrefix("FMDAVET1.").removeSuffix(".")
+        for (x in listOf(y, c)) {
+            val iz = x.kasa.icerik.values.joinToString() + x.dizin.walk().filter { it.isFile }.joinToString { it.name + it.readText() }
+            assertFalse(iz.contains(govde))
+        }
+        for (r in gh.depolar.values) assertTrue(r.bloblar.values.none { it.contains(govde) } && r.commitler.values.none { it.mesaj.contains(govde) })
+        // davetin içinde kimin olduğu yazmaz; mesaj da söylemez
+        val i = HesapKripto.davetCoz(g.davet!!, kisi, kisi, biber)
+        assertFalse(HesapKripto.json.encodeToString(DavetIcerigi.serializer(), i).contains(kisi))
+        assertFalse(davetMesaji(g.davet!!, "https://ornek").replace(g.davet!!, "").contains(kisi))
+        // kişinin şifresi ve K telefonda yok
+        assertFalse(c.kasa.icerik.values.any { it.contains(sifre) || it.contains(FmKripto.b64(k)) })
+    }
+
+    @Test
+    fun `kare kod davetin aynisini verir`() {
+        val davet = davetVer().davet!!
+        val m = tr.fmmesai.app.ui.kareKodMatrisi(davet)
+        val piksel = IntArray(m.width * 4 * m.height * 4) { n ->
+            val x = n % (m.width * 4) / 4
+            val y = n / (m.width * 4) / 4
+            if (m[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+        }
+        val kaynak = com.google.zxing.RGBLuminanceSource(m.width * 4, m.height * 4, piksel)
+        val okunan = com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(kaynak)))
+        assertEquals(davet, okunan.text)
     }
 
     @Test
     fun `yenilenen kisisel token acilista alinir`() = runBlocking {
         val c = calisanAc()
         val y = yonetici()
-        gh.yetkiler["KIS2"] = gh.yetkiler.remove("KIS")!!
-        erisimYaz(kisisel = true, kisiselToken = "KIS2")
-        y.oy.baslangicKontrolu()
-        // PC'nin kisisel-token-yenile işi: Kp ve pid korunur
-        val h = c.oy.oturum!!.h
-        y.hesaplar.guncelle("KIS2", "s/fm-hesap", "hesap: token", h) { m ->
-            HesapKripto.kaliciHesap(HesapKripto.geciciHesap(HesapKripto.metaCoz(m!!, k)!!, kisi, k, y.oy.oturum!!.kisisel!!, biber, OffsetDateTime.now()), kisi, FmKripto.b64Coz(c.oy.oturum!!.kp!!), sifre, OffsetDateTime.now())
-        }
+        gh.yetkiler["KIS2"] = gh.yetkiler.getValue("KIS")
+        // PC'nin kisisel-token-yenile işi: liste ve her davet dosyası; sonra eski token GitHub'da silinir
+        kisiselKur("KIS2")
+        val o = c.oy.oturum!!
+        val yol = KisiselKurallari.davetYolu(o.pid!!)
+        val kp = FmKripto.b64Coz(o.kp!!)
+        val dd = KisiselKurallari.davetOku(kp, yol, depo("fm-kisisel").oku(yol)!!)!!
+        depo("fm-kisisel").yaz(yol, KisiselKurallari.davetZarfla(kp, yol, dd.copy(token = "KIS2")))
         assertTrue(c.oy.baslangicKontrolu() is BaslangicSonucu.Hazir)
+        gh.yetkiler.remove("KIS")
         assertEquals("KIS2", c.oy.oturum!!.kisisel!!.token)
+        c.oy.tamCikis()
+        c.gir(kisi)
+        assertEquals("yerel hesapta da yeni token", "KIS2", c.oy.oturum!!.kisisel!!.token)
+        // açık yönetici oturumu yeni davete yeni token'ı koyar
+        val g = davetVer(baska, y)
+        assertEquals("KIS2", HesapKripto.davetCoz(g.davet!!, baska, baska, biber).token)
     }
 
     @Test
@@ -321,10 +451,10 @@ class CalisanUctanUcaTest {
         assertNotNull(amir.yerel.onbellekOku("personel.json"))
         val y = yonetici()
         val satir = y.yonetim.listele().first { it.meta?.kullanici == amirSicil }
-        assertEquals(amirSicil, y.yonetim.rolDegistir(satir, "calisan")!!.geciciSifre)
+        val g = y.yonetim.rolDegistir(satir, "calisan")!!
         assertTrue(amir.oy.baslangicKontrolu() is BaslangicSonucu.GirisGerekli)
         // aynı telefonda personel olarak: K ve eski önbellek kalmaz
-        amir.ilkGiris(amirSicil)
+        amir.davetle(g)
         assertTrue(amir.oy.oturum!!.calisan)
         assertNull(amir.yerel.onbellekOku("personel.json"))
         assertFalse(amir.kasa.icerik.values.joinToString().contains(FmKripto.b64(k)))
@@ -335,7 +465,7 @@ class CalisanUctanUcaTest {
         y.kisisel.yayimla()
         assertTrue(depo("fm-kisisel").dosyalar().keys.any { pid in it })
         y.yonetim.rolDegistir(s2, "personel")
-        assertFalse(depo("fm-kisisel").dosyalar().keys.any { pid in it })
+        assertEquals(listOf("s/$pid"), depo("fm-kisisel").dosyalar().keys.filter { pid in it })
         assertTrue(amir.oy.baslangicKontrolu() is BaslangicSonucu.GirisGerekli)
         amir.ilkGiris(amirSicil)
         assertEquals("personel", amir.oy.oturum!!.rol)
@@ -351,7 +481,7 @@ class CalisanUctanUcaTest {
         hataBekle("zaten var") { y.yonetim.ekle(amirSicil, "DENEME", "calisan") }
         val ben = y.yonetim.listele().first { it.meta?.kullanici == yoneticiSicil }
         hataBekle("Kendi rolünüzü") { y.yonetim.rolDegistir(ben, "calisan") }
-        assertEquals("reddedilen değişim hesap açmaz", 1, HesapKripto.oku(depo("fm-hesap").oku("hesaplar.json")!!).hesaplar.size)
+        assertEquals("reddedilen değişim hesap açmaz", 1, hesapListesi().hesaplar.size)
         val a = Cihaz().gir(amirSicil)
         hataBekle("yöneticiler") { a.yonetim.listele() }
     }
@@ -362,9 +492,10 @@ class CalisanUctanUcaTest {
         val y = yonetici()
         y.kisisel.yayimla()
         y.yonetim.sil(y.yonetim.listele().first { it.calisan })
-        assertEquals(setOf("README.md"), depo("fm-kisisel").dosyalar().keys)
+        assertEquals(setOf("README.md", "s/${c.oy.oturum!!.pid}"), depo("fm-kisisel").dosyalar().keys)
         assertTrue(c.oy.baslangicKontrolu() is BaslangicSonucu.GirisGerekli)
-        hataBekle("şifre hatalı") { Cihaz().oy.giris(kisi, sifre) }
+        assertTrue(c.kasa.icerik.isEmpty())
+        hataBekle("şifre hatalı") { c.oy.giris(kisi, sifre) }
     }
 
     // ------------------------------------------------------------------ eşitleme

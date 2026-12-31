@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tr.fmmesai.app.BuildConfig
 import tr.fmmesai.app.FmApp
+import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.IlkGiris
 import tr.fmmesai.app.veri.AmirRaporHesabi
 import tr.fmmesai.app.veri.AyarKurallari
@@ -57,8 +58,14 @@ sealed interface UygulamaDurumu {
     data class Hazir(val oturum: Oturum) : UygulamaDurumu
 
     /** Geçici şifreyle girildi; yeni şifre belirlenmeden devam edilemez. */
-    data class SifreBelirle(val kullanici: String, val ad: String) : UygulamaDurumu
+    data class SifreBelirle(val kullanici: String, val ad: String, val davetle: Boolean = false) : UygulamaDurumu
+
+    /** "Davetim var" (TASARIM §12.3). */
+    data class DavetAc(val mesaj: String?) : UygulamaDurumu
 }
+
+/** Yöneticinin bir kez gösterebildiği davet; yalnız bellekte durur. */
+class DavetGosterimi(val kullanici: String, val ilkSifre: String, val davet: String)
 
 /** Güncelleme penceresi (TASARIM §5). zorunlu: kapatılamaz, FM girişi engelli. */
 data class GuncellemeUyarisi(val zorunlu: Boolean, val yeniSurum: Int?, val not: String?)
@@ -167,6 +174,13 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Geçici girişte çözülen kayıt (yalnız bellekte; yeni şifre belirlenince oturum saklanır). */
     private var geciciCozum: IlkGiris? = null
+
+    /** Okutulan / yapıştırılan davet: yalnız bellekte (günlüğe, önbelleğe, ekran durumuna yazılmaz). */
+    private val _gelenDavet = MutableStateFlow<String?>(null)
+    val gelenDavet: StateFlow<String?> = _gelenDavet.asStateFlow()
+
+    private val _verilenDavet = MutableStateFlow<DavetGosterimi?>(null)
+    val verilenDavet: StateFlow<DavetGosterimi?> = _verilenDavet.asStateFlow()
 
     // ---- Yalnız kendini gören personel ve talepler (TASARIM §12)
     private val _benimProfil = MutableStateFlow(Yukleme<ProfilDosyasi?>(null))
@@ -316,6 +330,45 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Davetle ilk giriş (TASARIM §12.3)
+
+    fun davetBasla() {
+        _gelenDavet.value = null
+        _durum.value = UygulamaDurumu.DavetAc(null)
+    }
+
+    /** Kare koddan veya panodan gelen metin. Davet bulunduysa true. */
+    fun davetAlindi(metin: String?, bulunamadi: String): Boolean {
+        val d = metin?.let { HesapKripto.davetBul(it) }
+        if (d != null) _gelenDavet.value = d
+        _durum.value = UygulamaDurumu.DavetAc(if (d == null) bulunamadi else null)
+        return d != null
+    }
+
+    fun davetAc(sicil: String, ilkSifre: String) {
+        val davet = _gelenDavet.value ?: return
+        if (_girisIsleniyor.value) return
+        viewModelScope.launch {
+            _girisIsleniyor.value = true
+            try {
+                val c = oy.davetAc(davet, sicil, ilkSifre)
+                if (_durum.value !is UygulamaDurumu.DavetAc) return@launch // bu sırada vazgeçildi
+                geciciCozum = c
+                _gelenDavet.value = null
+                _sifreHatasi.value = null
+                _durum.value = UygulamaDurumu.SifreBelirle(c.kullanici, c.ad, davetle = true)
+            } catch (e: GirisHatasi) {
+                if (_durum.value is UygulamaDurumu.DavetAc) _durum.value = UygulamaDurumu.DavetAc(e.message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _durum.value = UygulamaDurumu.DavetAc("Beklenmeyen hata: ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                _girisIsleniyor.value = false
+            }
+        }
+    }
+
     /** İlk giriş: zorunlu yeni şifre (TASARIM §3.3 adım 2). */
     fun yeniSifreBelirle(yeni: String, tekrar: String) {
         val c = geciciCozum ?: run {
@@ -352,6 +405,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun geciciGirisIptal() {
         geciciCozum = null
+        _gelenDavet.value = null
         _sifreHatasi.value = null
         _durum.value = UygulamaDurumu.Giris(null)
     }
@@ -398,6 +452,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         _rapor.value = Yukleme(emptyList())
         _yillik.value = Yukleme(emptyList())
         kap.kisisel.sifirla()
+        _verilenDavet.value = null
         _benimProfil.value = Yukleme(null)
         _benimYillar.value = Yukleme(emptyMap())
         _taleplerim.value = Yukleme(emptyList())
@@ -796,6 +851,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             _kullanicilar.value = _kullanicilar.value.copy(yukleniyor = true, hata = null)
             _kullanicilar.value = try {
                 val liste = yonetim.listele()
+                oturumuTazele()
                 Yukleme(liste, hata = yonetim.personelUyarisi)
             } catch (e: CancellationException) {
                 throw e
@@ -803,6 +859,12 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                 _kullanicilar.value.copy(yukleniyor = false, hata = e.message ?: "Liste alınamadı")
             }
         }
+    }
+
+    /** Kişisel depo erişimi arka planda tazelendiyse ekranlar da görsün (ör. PC'den yeni kuruldu). */
+    private fun oturumuTazele() {
+        val yeni = oy.oturum ?: return
+        if (oturum != null && oturum != yeni) _durum.value = UygulamaDurumu.Hazir(yeni)
     }
 
     private fun kullaniciIslemi(blok: suspend () -> String?) {
@@ -824,10 +886,19 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Geçici şifre sonucunun gösterildiği TEK metin (ekleme ve sıfırlama). */
-    private fun geciciSifreMetni(baslik: String, g: GeciciGiris) =
-        "$baslik\n\nKullanıcı adı: ${g.kullanici}, geçici şifre: ${g.geciciSifre}\n\n" +
+    /** Geçici şifre sonucunun gösterildiği TEK metin (ekleme ve sıfırlama). Personelde metin yerine davet ekranı açılır (null). */
+    private fun geciciSifreMetni(baslik: String, g: GeciciGiris): String? {
+        g.davet?.let {
+            _verilenDavet.value = DavetGosterimi(g.kullanici, g.geciciSifre, it)
+            return null
+        }
+        return "$baslik\n\nKullanıcı adı: ${g.kullanici}, geçici şifre: ${g.geciciSifre}\n\n" +
             "7 gün içinde giriş yapıp yeni şifre belirlemeli."
+    }
+
+    fun davetKapat() {
+        _verilenDavet.value = null
+    }
 
     fun kullaniciEkle(sicil: String, ad: String, rol: String, yerleske: String? = null) = kullaniciIslemi {
         geciciSifreMetni("Kullanıcı eklendi.", yonetim.ekle(sicil, ad, rol, yerleske))

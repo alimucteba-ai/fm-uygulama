@@ -156,7 +156,6 @@ class GitHubIstemci(private val http: OkHttpClient) {
         agacSha: String,
         dosyalar: Map<String, String>,
         mesaj: String,
-        yarisKorumali: Boolean = false,
     ): String {
         val girdiler = dosyalar.map { (yol, icerik) ->
             val blob = gitIstek(
@@ -182,45 +181,25 @@ class GitHubIstemci(private val http: OkHttpClient) {
             },
         )
         val yeniAgac = alan(agac, "sha") ?: throw HttpHatasi(0, "Ağaç oluşturulamadı")
-        suspend fun commit(ebeveynler: List<String>): String = alan(
-            gitIstek(
-                token, gitUrl(repo, "commits"), "POST",
-                buildJsonObject {
-                    put("message", mesaj)
-                    put("tree", yeniAgac)
-                    put("parents", JsonArray(ebeveynler.map { JsonPrimitive(it) }))
-                    put("author", commitKimligi())
-                    put("committer", commitKimligi())
-                },
-            ),
-            "sha",
-        ) ?: throw HttpHatasi(0, "Commit oluşturulamadı")
-
-        suspend fun dal(sha: String, zorla: Boolean) = gitIstek(
-            token, gitUrl(repo, "refs/heads/main"), "PATCH",
+        val commit = gitIstek(
+            token, gitUrl(repo, "commits"), "POST",
             buildJsonObject {
-                put("sha", sha)
-                put("force", zorla)
+                put("message", mesaj)
+                put("tree", yeniAgac)
+                put("parents", JsonArray(emptyList()))
+                put("author", commitKimligi())
+                put("committer", commitKimligi())
             },
         )
-
-        val yeniCommit = commit(emptyList())
-        if (yarisKorumali) {
-            // Önce zorlamasız ilerletme: arada başkası yazdıysa GitHub reddeder (CakismaHatasi), yazması ezilmez.
-            // Sonra geçmiş yeniden tek commit'e indirilir; başkası bu arada yazdıysa o indirir.
-            val ara = commit(listOf(beklenenSha))
-            dal(ara, zorla = false)
-            try {
-                if (anaDalSha(token, repo) == ara) dal(yeniCommit, zorla = true)
-            } catch (e: IOException) {
-                // yazma tamamlandı; geçmişi bir sonraki yazma temizler
-            } catch (e: HttpHatasi) {
-                // aynı
-            }
-            return yeniCommit
-        }
+        val yeniCommit = alan(commit, "sha") ?: throw HttpHatasi(0, "Commit oluşturulamadı")
         if (anaDalSha(token, repo) != beklenenSha) throw CakismaHatasi(409)
-        dal(yeniCommit, zorla = true)
+        gitIstek(
+            token, gitUrl(repo, "refs/heads/main"), "PATCH",
+            buildJsonObject {
+                put("sha", yeniCommit)
+                put("force", true)
+            },
+        )
         return yeniCommit
     }
 

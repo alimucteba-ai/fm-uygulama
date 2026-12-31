@@ -49,7 +49,7 @@ class CihazKasasi(context: Context) : Kasa {
         val ct = c.doFinal(deger.toByteArray(StandardCharsets.UTF_8))
         prefs.edit()
             .putString(ad, FmKripto.b64(c.iv) + ":" + FmKripto.b64(ct))
-            .apply()
+            .commit() // hemen diske: davet yalnız bir kez kullanılabilir, hesap kaybolmasın
     }
 
     /** Değer yoksa veya çözülemezse (ör. cihaz değişikliği) null döner. */

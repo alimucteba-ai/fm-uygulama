@@ -48,7 +48,8 @@ fun UygulamaKoku(vm: AnaViewModel) {
             is UygulamaDurumu.Yukleniyor -> YukleniyorKutusu("Oturum denetleniyor…")
             is UygulamaDurumu.Giris -> GirisEkrani(vm, d.mesaj)
             is UygulamaDurumu.Hazir -> if (d.oturum.calisan) CalisanNavigasyon(vm, d.oturum) else AnaNavigasyon(vm, d.oturum)
-            is UygulamaDurumu.SifreBelirle -> YeniSifreEkrani(vm, d.kullanici, d.ad)
+            is UygulamaDurumu.SifreBelirle -> YeniSifreEkrani(vm, d.kullanici, d.ad, d.davetle)
+            is UygulamaDurumu.DavetAc -> DavetAcEkrani(vm, d.mesaj)
         }
         SnackbarHost(
             snackbar,

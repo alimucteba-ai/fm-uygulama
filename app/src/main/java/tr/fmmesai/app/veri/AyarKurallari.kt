@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import tr.fmmesai.app.kripto.FmKripto
-import tr.fmmesai.app.kripto.HesapKaydi
 import tr.fmmesai.app.kripto.HesapKripto
+import tr.fmmesai.app.kripto.HesapMeta
 import tr.fmmesai.app.kripto.KullaniciKaydi
 import tr.fmmesai.app.kripto.KullaniciMeta
 import java.time.OffsetDateTime
@@ -81,23 +81,39 @@ object AyarKurallari {
 
     // ------------------------------------------------------------------ kullanıcı listesi (yönetici ekranı)
 
-    enum class KullaniciDurumu { AKTIF, ILK_GIRIS_BEKLENIYOR, SURESI_DOLDU }
+    enum class KullaniciDurumu {
+        AKTIF, ILK_GIRIS_BEKLENIYOR, SURESI_DOLDU,
+
+        /** Yalnız personel (§12.3, §12.8): davet dosyası yazılamamış / kapatma yarıda kalmış / kişisel depo okunamadı. */
+        DAVET_GEREKLI, KAPATILIYOR, BILINMIYOR,
+    }
 
     data class KullaniciSatiri(
         val kayit: KullaniciKaydi,
         /** null: meta yok (v1 kaydı) veya K ile çözülemedi. */
         val meta: KullaniciMeta?,
         val durum: KullaniciDurumu,
-        /** Yalnız kendini gören personel (fm-hesap kaydı, TASARIM §12). */
+        /** Yalnız kendini gören personel (TASARIM §12); kayit.h = pid. */
         val calisan: Boolean = false,
     ) {
         val yonetici: Boolean get() = !calisan && meta?.rol == "yonetici"
     }
 
-    fun calisanSatirlari(kayitlar: List<HesapKaydi>, k: ByteArray, simdi: OffsetDateTime): List<KullaniciSatiri> = kayitlar.distinctBy { it.h.lowercase() }.map { h ->
-        val kayit = KullaniciKaydi(h = h.h, salt = h.salt, iter = h.iter, iv = h.iv, ct = h.ct, gecici = h.gecici, sonGecerlilik = h.sonGecerlilik)
-        val meta = HesapKripto.metaCoz(h, k)?.let { KullaniciMeta(it.kullanici, it.ad, HesapKripto.ROL, it.yerleske) }
-        KullaniciSatiri(kayit, meta, kullaniciDurumu(kayit, simdi), calisan = true)
+    /** d = null: kişisel depo okunamadı. */
+    fun calisanSatirlari(metalar: List<HesapMeta>, d: KisiselDepo.DavetDurumlari?, simdi: OffsetDateTime): List<KullaniciSatiri> = metalar.map { m ->
+        val davet = d?.durumlar?.get(m.pid)
+        val durum = when {
+            d == null -> KullaniciDurumu.BILINMIYOR
+            m.pid in d.iptal -> KullaniciDurumu.KAPATILIYOR
+            davet == null -> KullaniciDurumu.DAVET_GEREKLI
+            davet.durum == DavetDurumu.KULLANILDI -> KullaniciDurumu.AKTIF
+            FmKripto.suresiDoldu(true, davet.sonGecerlilik, simdi) -> KullaniciDurumu.SURESI_DOLDU
+            else -> KullaniciDurumu.ILK_GIRIS_BEKLENIYOR
+        }
+        KullaniciSatiri(
+            KullaniciKaydi(h = m.pid, salt = "", iter = 0, iv = "", ct = "", gecici = durum != KullaniciDurumu.AKTIF, sonGecerlilik = m.davetSon),
+            KullaniciMeta(m.kullanici, m.ad, HesapKripto.ROL, m.yerleske), durum, calisan = true,
+        )
     }
 
     fun satirSirasi(satirlar: List<KullaniciSatiri>): List<KullaniciSatiri> =

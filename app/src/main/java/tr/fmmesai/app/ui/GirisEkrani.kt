@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import tr.fmmesai.app.R
 import tr.fmmesai.app.ui.bilesen.Bant
 import tr.fmmesai.app.ui.bilesen.BantTuru
+import tr.fmmesai.app.ui.bilesen.ButonTuru
 import tr.fmmesai.app.ui.bilesen.FmAlan
 import tr.fmmesai.app.ui.bilesen.FmButon
 import tr.fmmesai.app.ui.bilesen.FmSifreAlani
@@ -156,6 +157,18 @@ fun GirisEkrani(vm: AnaViewModel, mesaj: String?) {
                 enabled = kullanici.isNotBlank() && sifre.isNotEmpty(),
                 isleniyor = isleniyor,
                 isleniyorMetni = "Doğrulanıyor…",
+            )
+            FmButon(
+                metin = "Davetim var",
+                onClick = { vm.davetBasla() },
+                tur = ButonTuru.IKINCIL,
+                ikon = R.drawable.ik_kare_kod,
+                enabled = !isleniyor,
+            )
+            Text(
+                "Yöneticiniz size kare kod veya davet mesajı verdiyse ilk girişinizi buradan yapın.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 "Sürüm ${vm.surumAdi}",

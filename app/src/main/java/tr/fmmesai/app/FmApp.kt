@@ -36,7 +36,7 @@ class Kap(app: Application) {
     val yerel = YerelDepo(app)
     val kasa = CihazKasasi(app)
     val ayar = AyarDeposu(github, yerel)
-    val hesaplar = HesapDeposu(github, ayar)
+    val hesaplar = HesapDeposu(github)
     val oturum = OturumYoneticisi(github, ayar, kasa, yerel, hesaplar)
     val kayitDeposu = KayitDeposu(github, yerel) { oturum.oturum }
     val kisisel = KisiselDepo(github, yerel, ayar, hesaplar, kayitDeposu, oturum::ayarRepo, { oturum.oturum })

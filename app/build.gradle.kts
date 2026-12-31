@@ -129,6 +129,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Davet kare kodu: üretme ve okuma (TASARIM §12.3)
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
     testImplementation("junit:junit:4.13.2")
 
     // Ekran yerleşim testleri (emülatör; .github/workflows/arayuz-test.yml)

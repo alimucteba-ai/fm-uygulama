@@ -3,68 +3,45 @@ package tr.fmmesai.app.kripto
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.Transient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import java.nio.charset.StandardCharsets
 import java.time.OffsetDateTime
+import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /*
- * TASARIM §12 — yalnız kendini gören personel (`calisan`) hesapları ve kişisel dosya zarfı.
+ * TASARIM §12 — yalnız kendini gören personel (`calisan`): hesap listesi, davet, telefondaki hesap ve kişisel dosya zarfı.
  * Bu kişilerin cihazına K inmez; her şey kişiye özel Kp ile açılır. PC karşılığı: scriptler/fm-app/fm_hesap.py.
  */
 
-/** fm-hesap/hesaplar.json içindeki tek kayıt (§12.3). */
 @Serializable
-data class HesapKaydi(
-    val h: String,
-    val salt: String,
-    val iter: Int = FmKripto.ITERASYON,
-    val iv: String,
-    val ct: String,
-    val gecici: Boolean = false,
-    @SerialName("son_gecerlilik") val sonGecerlilik: String? = null,
-    @SerialName("erisim_iv") val erisimIv: String,
-    val erisim: String,
-    @SerialName("meta_iv") val metaIv: String,
-    val meta: String,
-    val guncelleme: String? = null,
-)
+data class SifreliAlan(val iv: String, val ct: String)
+
+/** fm-veri/personel-hesaplari.json içindeki tek kayıt; ct K ile şifreli HesapMeta. */
+@Serializable
+data class HesapKaydi(val pid: String, val iv: String, val ct: String)
 
 @Serializable
 data class HesaplarDosyasi(
     val surum: Int = 1,
+    val erisim: SifreliAlan,
     val hesaplar: List<HesapKaydi> = emptyList(),
     /** Çözülemeyen kayıtlar: atlanır, yazarken olduğu gibi korunur. */
     @Transient val okunamayan: List<JsonElement> = emptyList(),
 )
 
+/** Kişisel depoya (fm-kisisel) erişim. */
 @Serializable
-private data class HesapAnahtari(val kullanici: String, @SerialName("Kp") val kp: String)
+data class KisiselErisim(val token: String, @SerialName("kisisel_repo") val kisiselRepo: String)
 
-/** erisim.enc içindeki isteğe bağlı `kisisel` alanı (§12.2). */
+/** Önceki davetin anahtarı: taşıma yarıda kaldıysa sonraki davette tamamlanır. */
 @Serializable
-data class KisiselErisim(
-    val token: String,
-    @SerialName("kisisel_repo") val kisiselRepo: String,
-    @SerialName("hesap_repo") val hesapRepo: String,
-)
-
-/** Kişinin kendi cihazında Kp ile açtığı erişim. */
-@Serializable
-data class HesapErisimi(
-    val token: String,
-    @SerialName("kisisel_repo") val kisiselRepo: String,
-    @SerialName("hesap_repo") val hesapRepo: String,
-    val pid: String,
-    val ad: String,
-)
+data class EskiAnahtar(val pid: String, @SerialName("Kp") val kp: String)
 
 /** K ile şifreli; yalnız amir/yönetici açar. */
 @Serializable
@@ -75,19 +52,47 @@ data class HesapMeta(
     @SerialName("Kp") val kp: String,
     val pid: String,
     val yerleske: String? = null,
+    @SerialName("davet_son") val davetSon: String? = null,
+    val eski: List<EskiAnahtar> = emptyList(),
 )
 
 /** Kişisel dosya zarfı (§12.4). */
 @Serializable
 data class Zarf(val surum: Int = 1, val iv: String, val ct: String)
 
-class CalisanCozumu(val kayit: HesapKaydi, override val kullanici: String, val kp: ByteArray, val erisim: HesapErisimi) : IlkGiris {
-    override val ad: String get() = erisim.ad
-}
+/** Davetin şifreli içeriği (§12.3). Ad ve sicil bilerek yoktur. */
+@Serializable
+data class DavetIcerigi(
+    @SerialName("p") val pid: String,
+    @SerialName("x") val kp: String,
+    @SerialName("t") val token: String,
+    @SerialName("r") val kisiselRepo: String,
+    /** Son geçerlilik (epoch sn). */
+    @SerialName("s") val son: Long,
+)
+
+/** Açılmış davet; kişi kendi şifresini belirleyince hesap telefona yazılır. cihaz: bu denemenin rastgele kimliği. */
+class DavetCozumu(override val kullanici: String, override val ad: String, val icerik: DavetIcerigi, val cihaz: String) : IlkGiris
+
+/** Personelin yalnız kendi telefonunda duran hesabı (kasa içinde). Kp ayrıca kişinin şifresiyle kilitlidir. */
+@Serializable
+data class YerelHesap(
+    val kullanici: String,
+    val ad: String,
+    val pid: String,
+    val erisim: KisiselErisim,
+    val salt: String,
+    val iter: Int,
+    val iv: String,
+    val ct: String,
+)
 
 object HesapKripto {
     const val ROL = "calisan"
     private const val DOLGU = 2048
+    private const val DAVET_ONEK = "FMDAVET1."
+    private const val SALT = 16
+    private const val IV = 12
 
     /** null alanlar yazılmaz. */
     @OptIn(ExperimentalSerializationApi::class)
@@ -97,30 +102,28 @@ object HesapKripto {
         explicitNulls = false
     }
 
-    private fun hmacHex(anahtar: ByteArray, metin: String): String {
+    fun sorumluKimligi(k: ByteArray, kullanici: String): String {
         val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(anahtar, "HmacSHA256"))
-        return FmKripto.hex(mac.doFinal(metin.toByteArray(StandardCharsets.UTF_8)))
+        mac.init(SecretKeySpec(k, "HmacSHA256"))
+        return FmKripto.hex(mac.doFinal(("fm-sorumlu:" + FmKripto.kullaniciAdiNormal(kullanici)).toByteArray(StandardCharsets.UTF_8))).take(32)
     }
-
-    fun hesapHash(biber: String, kullanici: String): String {
-        if (biber.isBlank()) throw KriptoHatasi("Uygulama personel hesabı için yapılandırılmamış.", tur = KriptoHataTuru.BIBER_YOK)
-        return hmacHex(biber.toByteArray(StandardCharsets.UTF_8), "fm-hesap:" + FmKripto.kullaniciAdiNormal(kullanici))
-    }
-
-    fun sorumluKimligi(k: ByteArray, kullanici: String): String =
-        hmacHex(k, "fm-sorumlu:" + FmKripto.kullaniciAdiNormal(kullanici)).take(32)
 
     fun yeniKp(): ByteArray = FmKripto.rastgeleBayt(32)
 
     fun yeniPid(): String = FmKripto.hex(FmKripto.rastgeleBayt(16))
 
-    private fun aad(alan: String, h: String) = "fm-hesap|$alan|$h".toByteArray(StandardCharsets.UTF_8)
+    private fun aad(metin: String) = metin.toByteArray(StandardCharsets.UTF_8)
+
+    private fun metin(anahtar: ByteArray, iv: String, ct: String, aad: ByteArray): String =
+        String(FmKripto.aesGcmCoz(anahtar, FmKripto.b64Coz(iv), FmKripto.b64Coz(ct), aad), StandardCharsets.UTF_8)
+
+    // ------------------------------------------------------------------ hesap listesi (§12.2)
 
     /** Tek bozuk kayıt diğerlerini okunamaz yapmaz. Dosyanın kendisi bozuksa istisna. */
     fun oku(metin: String): HesaplarDosyasi {
-        val kok = json.parseToJsonElement(metin) as? JsonObject ?: throw IllegalArgumentException("hesaplar.json biçimi geçersiz")
-        val dizi = kok["hesaplar"] as? JsonArray ?: throw IllegalArgumentException("hesaplar.json: hesaplar yok")
+        val kok = json.parseToJsonElement(metin) as? JsonObject ?: throw IllegalArgumentException("hesap listesi biçimi geçersiz")
+        val erisim = json.decodeFromJsonElement(SifreliAlan.serializer(), kok["erisim"] ?: throw IllegalArgumentException("erisim yok"))
+        val dizi = kok["hesaplar"] as? JsonArray ?: throw IllegalArgumentException("hesaplar yok")
         val iyi = mutableListOf<HesapKaydi>()
         val bozuk = mutableListOf<JsonElement>()
         for (e in dizi) {
@@ -130,110 +133,92 @@ object HesapKripto {
                 bozuk += e
             }
         }
-        return HesaplarDosyasi((kok["surum"] as? JsonPrimitive)?.intOrNull ?: 1, iyi, bozuk)
+        return HesaplarDosyasi(erisim = erisim, hesaplar = iyi, okunamayan = bozuk)
     }
 
     fun yaz(d: HesaplarDosyasi): String {
-        val kok = FmKripto.yazJson.encodeToJsonElement(HesaplarDosyasi.serializer(), d.copy(hesaplar = d.hesaplar.sortedBy { it.h })) as JsonObject
+        val kok = FmKripto.yazJson.encodeToJsonElement(HesaplarDosyasi.serializer(), d.copy(hesaplar = d.hesaplar.sortedBy { it.pid })) as JsonObject
         val hepsi = JsonArray((kok["hesaplar"] as? JsonArray).orEmpty() + d.okunamayan)
         return FmKripto.yazJson.encodeToString(JsonElement.serializer(), JsonObject(kok + ("hesaplar" to hepsi))) + "\n"
     }
 
-    fun bul(d: HesaplarDosyasi, h: String): HesapKaydi? = d.hesaplar.firstOrNull { it.h.equals(h, ignoreCase = true) }
-
-    private fun metin(anahtar: ByteArray, iv: String, ct: String, aad: ByteArray): String =
-        String(FmKripto.aesGcmCoz(anahtar, FmKripto.b64Coz(iv), FmKripto.b64Coz(ct), aad), StandardCharsets.UTF_8)
-
-    private fun anahtarSifrele(h: String, kullanici: String, kp: ByteArray, sifreAnahtari: ByteArray): Pair<String, String> =
-        FmKripto.sifrele(
-            sifreAnahtari,
-            json.encodeToString(HesapAnahtari.serializer(), HesapAnahtari(FmKripto.kullaniciAdiNormal(kullanici), FmKripto.b64(kp))),
-            aad("ct", h),
-        )
-
-    /** Yeni hesap veya şifre sıfırlama: geçici şifreli, 7 gün. meta içindeki Kp ve pid kullanılır. */
-    fun geciciHesap(
-        meta: HesapMeta,
-        geciciSifre: String,
-        k: ByteArray,
-        erisim: KisiselErisim,
-        biber: String,
-        simdi: OffsetDateTime,
-        iterasyon: Int = FmKripto.ITERASYON,
-    ): HesapKaydi {
-        val h = hesapHash(biber, meta.kullanici)
-        val kp = FmKripto.b64Coz(meta.kp)
-        val salt = FmKripto.rastgeleBayt(16)
-        val (iv, ct) = anahtarSifrele(h, meta.kullanici, kp, FmKripto.geciciAnahtar(biber, geciciSifre, salt, iterasyon))
-        val kisi = HesapErisimi(erisim.token, erisim.kisiselRepo, erisim.hesapRepo, meta.pid, meta.ad)
-        val (eIv, eCt) = FmKripto.sifrele(kp, json.encodeToString(HesapErisimi.serializer(), kisi), aad("erisim", h))
-        val taban = HesapKaydi(
-            h = h, salt = FmKripto.b64(salt), iter = iterasyon, iv = iv, ct = ct, gecici = true,
-            sonGecerlilik = FmKripto.zamanMetni(simdi.plusDays(FmKripto.GECICI_GUN)),
-            erisimIv = eIv, erisim = eCt, metaIv = "", meta = "", guncelleme = FmKripto.zamanMetni(simdi),
-        )
-        return metaYaz(taban, meta, k)
-    }
-
-    /** Kişinin kendi belirlediği şifre; erisim ve meta korunur. */
-    fun kaliciHesap(
-        eski: HesapKaydi,
-        kullanici: String,
-        kp: ByteArray,
-        yeniSifre: String,
-        simdi: OffsetDateTime,
-        iterasyon: Int = FmKripto.ITERASYON,
-    ): HesapKaydi {
-        val salt = FmKripto.rastgeleBayt(16)
-        val (iv, ct) = anahtarSifrele(eski.h, kullanici, kp, FmKripto.sifredenAnahtar(yeniSifre, salt, iterasyon))
-        return eski.copy(
-            salt = FmKripto.b64(salt), iter = iterasyon, iv = iv, ct = ct, gecici = false, sonGecerlilik = null,
-            guncelleme = FmKripto.zamanMetni(simdi),
-        )
-    }
-
-    fun metaYaz(kayit: HesapKaydi, meta: HesapMeta, k: ByteArray): HesapKaydi {
-        val (iv, ct) = FmKripto.sifrele(k, json.encodeToString(HesapMeta.serializer(), meta), aad("meta", kayit.h))
-        return kayit.copy(metaIv = iv, meta = ct)
+    fun metaSifrele(k: ByteArray, m: HesapMeta): HesapKaydi {
+        val (iv, ct) = FmKripto.sifrele(k, json.encodeToString(HesapMeta.serializer(), m), aad("fm-hesap|meta|${m.pid}"))
+        return HesapKaydi(m.pid, iv, ct)
     }
 
     /** K uyuşmazsa veya kayıt bozuksa null. */
     fun metaCoz(kayit: HesapKaydi, k: ByteArray): HesapMeta? = try {
-        json.decodeFromString(HesapMeta.serializer(), metin(k, kayit.metaIv, kayit.meta, aad("meta", kayit.h)))
+        json.decodeFromString(HesapMeta.serializer(), metin(k, kayit.iv, kayit.ct, aad("fm-hesap|meta|${kayit.pid}")))
+            .takeIf { it.pid == kayit.pid && FmKripto.b64Coz(it.kp).size == 32 }
     } catch (e: Exception) {
         null
     }
 
-    /** Kp uyuşmazsa veya kayıt bozuksa null. */
-    fun erisimCoz(kayit: HesapKaydi, kp: ByteArray): HesapErisimi? = try {
-        json.decodeFromString(HesapErisimi.serializer(), metin(kp, kayit.erisimIv, kayit.erisim, aad("erisim", kayit.h)))
-    } catch (e: Exception) {
+    fun erisimSifrele(k: ByteArray, e: KisiselErisim): SifreliAlan =
+        FmKripto.sifrele(k, json.encodeToString(KisiselErisim.serializer(), e), aad("fm-hesap|erisim")).let { SifreliAlan(it.first, it.second) }
+
+    /** K uyuşmazsa (anahtar yenilenmiş) null. */
+    fun erisimCoz(e: SifreliAlan, k: ByteArray): KisiselErisim? = try {
+        json.decodeFromString(KisiselErisim.serializer(), metin(k, e.iv, e.ct, aad("fm-hesap|erisim")))
+    } catch (ex: Exception) {
         null
     }
 
-    /** Giriş: şifreyle Kp, Kp ile erişim. Hatalar FmKripto.kullaniciCoz ile aynı türlerde. */
-    fun coz(kayit: HesapKaydi, sifre: String, biber: String, simdi: OffsetDateTime): CalisanCozumu {
-        val a = try {
-            val salt = FmKripto.b64Coz(kayit.salt)
-            val anahtar = if (kayit.gecici) FmKripto.geciciAnahtar(biber, sifre, salt, kayit.iter)
-            else FmKripto.sifredenAnahtar(sifre, salt, kayit.iter)
-            json.decodeFromString(HesapAnahtari.serializer(), metin(anahtar, kayit.iv, kayit.ct, aad("ct", kayit.h)))
-        } catch (e: KriptoHatasi) {
-            throw e
-        } catch (e: Exception) {
-            throw KriptoHatasi("Kullanıcı adı veya şifre hatalı", e)
-        }
-        if (FmKripto.suresiDoldu(kayit.gecici, kayit.sonGecerlilik, simdi)) {
-            throw KriptoHatasi("Geçici şifrenin süresi doldu, yöneticinize şifre sıfırlatın.", tur = KriptoHataTuru.SURESI_DOLDU)
-        }
-        val kp = FmKripto.b64Coz(a.kp)
-        val erisim = erisimCoz(kayit, kp) ?: throw KriptoHatasi("Erişim bilgisi çözülemedi", tur = KriptoHataTuru.ERISIM)
-        return CalisanCozumu(kayit, FmKripto.kullaniciAdiNormal(a.kullanici), kp, erisim)
+    // ------------------------------------------------------------------ davet (§12.3)
+
+    private fun davetAad(kullanici: String) = aad("fm-davet|1|" + FmKripto.kullaniciAdiNormal(kullanici))
+
+    fun davetOlustur(kullanici: String, ilkSifre: String, icerik: DavetIcerigi, biber: String): String {
+        val salt = FmKripto.rastgeleBayt(SALT)
+        val iv = FmKripto.rastgeleBayt(IV)
+        val anahtar = FmKripto.geciciAnahtar(biber, ilkSifre, salt, FmKripto.ITERASYON)
+        val duz = json.encodeToString(DavetIcerigi.serializer(), icerik).toByteArray(StandardCharsets.UTF_8)
+        val ct = FmKripto.aesGcmSifrele(anahtar, iv, duz, davetAad(kullanici))
+        return DAVET_ONEK + Base64.getUrlEncoder().withoutPadding().encodeToString(salt + iv + ct) + "."
+    }
+
+    private val davetDeseni = Regex("FMDAVET1\\.([A-Za-z0-9_\\-\\s]+)\\.")
+
+    /** Mesajın içindeki davet (satır bölünmeleri atılır); yoksa veya eksikse null. */
+    fun davetBul(mesaj: String): String? = davetDeseni.find(mesaj)?.let { m ->
+        DAVET_ONEK + m.groupValues[1].filterNot { it.isWhitespace() } + "."
+    }
+
+    /** Yanlış sicil, yanlış ilk şifre, başkasının daveti veya bozuk metin: hepsi HATALI_SIFRE. Süre burada denetlenmez. */
+    fun davetCoz(davet: String, kullanici: String, ilkSifre: String, biber: String): DavetIcerigi = try {
+        val bayt = Base64.getUrlDecoder().decode(davet.removePrefix(DAVET_ONEK).removeSuffix("."))
+        val anahtar = FmKripto.geciciAnahtar(biber, ilkSifre, bayt.copyOfRange(0, SALT), FmKripto.ITERASYON)
+        val duz = FmKripto.aesGcmCoz(anahtar, bayt.copyOfRange(SALT, SALT + IV), bayt.copyOfRange(SALT + IV, bayt.size), davetAad(kullanici))
+        json.decodeFromString(DavetIcerigi.serializer(), String(duz, StandardCharsets.UTF_8))
+    } catch (e: KriptoHatasi) {
+        throw e
+    } catch (e: Exception) {
+        throw KriptoHatasi("Davet açılamadı", e)
+    }
+
+    fun davetSuresiDoldu(i: DavetIcerigi, simdi: OffsetDateTime): Boolean = simdi.toEpochSecond() > i.son
+
+    // ------------------------------------------------------------------ telefondaki hesap (§12.3)
+
+    private fun yerelAad(kullanici: String) = aad("fm-yerel|$kullanici")
+
+    fun yerelHesap(kullanici: String, ad: String, pid: String, erisim: KisiselErisim, kp: ByteArray, sifre: String, iterasyon: Int = FmKripto.ITERASYON): YerelHesap {
+        val salt = FmKripto.rastgeleBayt(SALT)
+        val (iv, ct) = FmKripto.sifrele(FmKripto.sifredenAnahtar(sifre, salt, iterasyon), FmKripto.b64(kp), yerelAad(kullanici))
+        return YerelHesap(kullanici, ad, pid, erisim, FmKripto.b64(salt), iterasyon, iv, ct)
+    }
+
+    /** Şifre yanlışsa null. */
+    fun yerelAc(h: YerelHesap, sifre: String): ByteArray? = try {
+        FmKripto.b64Coz(metin(FmKripto.sifredenAnahtar(sifre, FmKripto.b64Coz(h.salt), h.iter), h.iv, h.ct, yerelAad(h.kullanici)))
+    } catch (e: Exception) {
+        null
     }
 
     // ------------------------------------------------------------------ kişisel dosya zarfı (§12.4)
 
-    private fun dosyaAad(yol: String) = "fm-kisisel|$yol".toByteArray(StandardCharsets.UTF_8)
+    private fun dosyaAad(yol: String) = aad("fm-kisisel|$yol")
 
     /** Düz metin 2048'in katına boşlukla tamamlanır (dosya boyu kayıt sayısını ele vermesin). */
     fun zarfla(kp: ByteArray, yol: String, duz: String): String {

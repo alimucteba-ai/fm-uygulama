@@ -3,16 +3,16 @@ package tr.fmmesai.app.veri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tr.fmmesai.app.BuildConfig
-import tr.fmmesai.app.kripto.CalisanCozumu
+import tr.fmmesai.app.kripto.DavetCozumu
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.kripto.GirisCozumu
 import tr.fmmesai.app.kripto.HesapKripto
-import tr.fmmesai.app.kripto.HesaplarDosyasi
 import tr.fmmesai.app.kripto.IlkGiris
 import tr.fmmesai.app.kripto.Kasa
 import tr.fmmesai.app.kripto.KisiselErisim
 import tr.fmmesai.app.kripto.KriptoHataTuru
 import tr.fmmesai.app.kripto.KriptoHatasi
+import tr.fmmesai.app.kripto.YerelHesap
 import java.io.IOException
 import java.time.OffsetDateTime
 
@@ -83,60 +83,128 @@ class OturumYoneticisi(
         h = c.hash,
         ayarRepo = c.erisim.ayarRepo?.takeIf { it.isNotBlank() } ?: ayar.varsayilanRepo(sahip),
         metaYerleske = YerleskeKurallari.normal(c.yerleske),
-        kisisel = c.erisim.kisisel,
     )
 
-    // ------------------------------------------------------------------ yalnız kendini gören personel (TASARIM §12)
-
-    private fun calisanOturumu(c: CalisanCozumu) = Oturum(
-        kullanici = c.kullanici,
-        ad = c.ad,
-        rol = HesapKripto.ROL,
-        k = "",
-        token = "",
-        veriRepo = "",
-        h = c.kayit.h,
-        kisisel = KisiselErisim(c.erisim.token, c.erisim.kisiselRepo, c.erisim.hesapRepo),
-        kp = FmKripto.b64(c.kp),
-        pid = c.erisim.pid,
-    )
-
-    private fun listedeVar(kj: String, ad: String): Boolean = try {
-        val h = FmKripto.kullaniciHash(ad)
-        FmKripto.kullanicilarOku(kj).kullanicilar.any { it.h.equals(h, ignoreCase = true) }
-    } catch (e: Exception) {
-        false
-    }
-
-    /** Personel hesabıyla giriş; böyle bir hesap yoksa null. Şifre hatası KriptoHatasi olarak çıkar. */
-    private suspend fun calisanCoz(ad: String, sifre: String, api: Boolean): CalisanCozumu? {
-        if (biber.isBlank()) return null
-        val d: HesaplarDosyasi = try {
-            hesaplar.acikOku(hesaplar.varsayilanRepo(sahip), api)
+    /** Kişisel depo erişimini (TASARIM §12.2) tazeler. Okunamazsa eldeki kalır; giriş ve açılış bundan etkilenmez. */
+    suspend fun kisiselTazele() {
+        val o = oturum?.takeIf { !it.calisan } ?: return
+        val yeni = try {
+            hesaplar.oku(o)?.erisim
         } catch (e: IOException) {
-            throw GirisHatasi("İnternet bağlantısı yok. Giriş için internet gerekli.")
+            return
         } catch (e: HttpHatasi) {
-            throw GirisHatasi("Personel hesap listesi indirilemedi (${e.kod}). Biraz sonra yeniden deneyin.")
+            return
         } catch (e: IslemHatasi) {
-            throw GirisHatasi("${e.message} Yöneticinize başvurun.")
-        } ?: return null
-        val kayit = HesapKripto.bul(d, HesapKripto.hesapHash(biber, ad)) ?: return null
-        return withContext(Dispatchers.Default) { HesapKripto.coz(kayit, sifre, biber, OffsetDateTime.now()) }
+            return
+        }
+        if (yeni != o.kisisel && oturum == o) oturumuSakla(o.copy(kisisel = yeni))
     }
 
-    /** Cihazda başka bir kullanıcının veya aynı kişinin başka yetkisinin verisi varsa silinir. */
-    private fun yerelSahibi(kimlik: String) {
-        val onceki = yerel.sonKullanici
-        if (onceki != kimlik) yerel.hepsiniSil()
-        yerel.sonKullanici = kimlik
+    // ------------------------------------------------------------------ yalnız kendini gören personel (TASARIM §12.3)
+
+    private fun hesapAdi(kullanici: String) = "personel-" + FmKripto.kullaniciHash(kullanici)
+
+    private fun yerelHesap(kullanici: String): YerelHesap? = kasa.oku(hesapAdi(kullanici))?.let {
+        try {
+            fmJson.decodeFromString(YerelHesap.serializer(), it)
+        } catch (e: Exception) {
+            null
+        }
     }
 
-    private fun calisanGirisi(c: CalisanCozumu): GirisSonucu {
-        yerelSahibi("${HesapKripto.ROL}:${c.kullanici}")
-        if (c.kayit.gecici) return GirisSonucu.SifreBelirle(c)
-        val o = calisanOturumu(c)
-        oturumuSakla(o)
-        return GirisSonucu.Tamam(o)
+    private fun hesabiSakla(h: YerelHesap) = kasa.yaz(hesapAdi(h.kullanici), fmJson.encodeToString(YerelHesap.serializer(), h))
+
+    private fun calisanOturumu(h: YerelHesap, kp: ByteArray) = Oturum(
+        kullanici = h.kullanici, ad = h.ad, rol = HesapKripto.ROL, k = "", token = "", veriRepo = "", h = h.pid,
+        kisisel = h.erisim, kp = FmKripto.b64(kp), pid = h.pid,
+    )
+
+    private class Davet(val durum: DavetDurumu?, val sha: String?, val iptal: Boolean)
+
+    private suspend fun davetDurumu(e: KisiselErisim, pid: String, kp: ByteArray): Davet {
+        val yol = KisiselKurallari.davetYolu(pid)
+        val d = github.dosyaOku(e.token, e.kisiselRepo, yol)
+            ?: return Davet(null, null, iptal = github.dosyaOku(e.token, e.kisiselRepo, KisiselKurallari.iptalIsareti(pid)) != null)
+        return Davet(KisiselKurallari.davetOku(kp, yol, d.icerik), d.sha, iptal = false)
+    }
+
+    private fun davetHatasi(d: Davet, cihaz: String?): String? = when {
+        d.iptal -> "Bu davet iptal edilmiş veya yerine yenisi verilmiş. Yöneticinizden yeni davet isteyin."
+        d.durum == null -> "Davet bulunamadı. Yöneticinizden yeni davet isteyin."
+        d.durum.durum == DavetDurumu.KULLANILDI && d.durum.cihaz != cihaz ->
+            "Bu davet daha önce kullanılmış. Siz kullanmadıysanız yöneticinize haber verin ve yeni davet isteyin."
+        else -> null
+    }
+
+    /** "Davetim var": davet cihazda açılır, durumu denetlenir. Telefona henüz hiçbir şey yazılmaz. */
+    suspend fun davetAc(mesaj: String, kullaniciAdi: String, ilkSifre: String): DavetCozumu {
+        val ad = FmKripto.kullaniciAdiNormal(kullaniciAdi)
+        if (ad.isEmpty() || ilkSifre.isBlank()) throw GirisHatasi("Sicil ve ilk şifre gerekli.")
+        val davet = HesapKripto.davetBul(mesaj) ?: throw GirisHatasi("Davet metni eksik veya bozuk. Mesajın tamamını kopyalayın ya da kare kodu okutun.")
+        val i = try {
+            withContext(Dispatchers.Default) { HesapKripto.davetCoz(davet, ad, ilkSifre, biber) }
+        } catch (e: KriptoHatasi) {
+            throw GirisHatasi(
+                if (e.tur == KriptoHataTuru.BIBER_YOK) girisMesaji(e)
+                else "Davet açılamadı: sicil veya ilk şifre hatalı ya da davet size ait değil."
+            )
+        }
+        if (HesapKripto.davetSuresiDoldu(i, OffsetDateTime.now())) throw GirisHatasi("Davetin süresi dolmuş (7 gün). Yöneticinizden yeni davet isteyin.")
+        val cihaz = FmKripto.hex(FmKripto.rastgeleBayt(8))
+        val d = try {
+            davetDurumu(KisiselErisim(i.token, i.kisiselRepo), i.pid, FmKripto.b64Coz(i.kp))
+        } catch (e: IOException) {
+            throw GirisHatasi("İnternet bağlantısı yok. İlk giriş için internet gerekli.")
+        } catch (e: HttpHatasi) {
+            throw GirisHatasi(
+                if (e.kod == 401) "Bu davet artık geçerli değil. Yöneticinizden yeni davet isteyin."
+                else "Davet denetlenemedi (${e.kod}). Biraz sonra yeniden deneyin."
+            )
+        }
+        davetHatasi(d, cihaz)?.let { throw GirisHatasi(it) }
+        return DavetCozumu(ad, d.durum!!.ad, i, cihaz)
+    }
+
+    /** Daveti "kullanıldı" yapar (iki telefondan yalnız biri başarır), sonra hesabı telefona yazar. */
+    private suspend fun davetTamamla(c: DavetCozumu, yeniSifre: String): Oturum {
+        val e = KisiselErisim(c.icerik.token, c.icerik.kisiselRepo)
+        val kp = FmKripto.b64Coz(c.icerik.kp)
+        val yol = KisiselKurallari.davetYolu(c.icerik.pid)
+        if (HesapKripto.davetSuresiDoldu(c.icerik, OffsetDateTime.now())) throw IslemHatasi("Davetin süresi doldu. Yöneticinizden yeni davet isteyin.")
+        val h = withContext(Dispatchers.Default) { HesapKripto.yerelHesap(c.kullanici, c.ad, c.icerik.pid, e, kp, yeniSifre) }
+        yaz("Yanıt alınamadı. Bu ekrandan çıkmadan yeniden deneyin.") {
+            var deneme = 0
+            while (true) {
+                val d = davetDurumu(e, c.icerik.pid, kp)
+                davetHatasi(d, c.cihaz)?.let { throw IslemHatasi(it) }
+                if (d.durum!!.durum == DavetDurumu.KULLANILDI) break // önceki denemede yazılmış, yanıtı kaybolmuş
+                val yeni = d.durum.copy(durum = DavetDurumu.KULLANILDI, cihaz = c.cihaz, zaman = FmKurallari.simdi())
+                try {
+                    github.dosyaYaz(e.token, e.kisiselRepo, yol, KisiselKurallari.davetZarfla(kp, yol, yeni), d.sha, "davet")
+                    break
+                } catch (ex: CakismaHatasi) {
+                    if (++deneme > 4) throw ex
+                }
+            }
+        }
+        yerel.hepsiniSil()
+        yerel.sonKullanici = calisanKimligi(c.kullanici)
+        hesabiSakla(h)
+        return calisanOturumu(h, kp).also { oturumuSakla(it) }
+    }
+
+    private fun calisanKimligi(kullanici: String) = "${HesapKripto.ROL}:$kullanici"
+
+    /** Bu telefondaki personel hesabıyla giriş (çevrimdışı da olur). Hesap yoksa veya şifre uymuyorsa null. */
+    private suspend fun yerelGiris(ad: String, sifre: String): GirisSonucu? {
+        val h = yerelHesap(ad) ?: return null
+        val kp = withContext(Dispatchers.Default) { HesapKripto.yerelAc(h, sifre) } ?: return null
+        yerelSahibi(calisanKimligi(ad))
+        oturumuSakla(calisanOturumu(h, kp))
+        return when (val s = calisanBaslangici(oturum!!)) {
+            is BaslangicSonucu.Hazir -> GirisSonucu.Tamam(s.oturum)
+            is BaslangicSonucu.GirisGerekli -> throw GirisHatasi(s.mesaj ?: "Yeniden giriş yapın.")
+        }
     }
 
     private suspend fun calisanBaslangici(ilk: Oturum): BaslangicSonucu {
@@ -147,41 +215,41 @@ class OturumYoneticisi(
         } catch (ex: Exception) {
             null
         }
-        if (e == null || kp == null || o.pid.isNullOrEmpty()) {
+        val pid = o.pid
+        if (e == null || kp == null || pid.isNullOrEmpty()) {
             oturumuUnut()
             return BaslangicSonucu.GirisGerekli(null)
         }
         return try {
-            val d = hesaplar.okuVarsa(e.hesapRepo, e.token) ?: return BaslangicSonucu.Hazir(o, cevrimdisi = true)
-            val kayit = HesapKripto.bul(d, o.h)
-            if (kayit == null) {
+            val d = davetDurumu(e, pid, kp)
+            if (d.iptal) {
                 tamCikis()
+                kasa.sil(hesapAdi(o.kullanici))
                 return BaslangicSonucu.GirisGerekli(
-                    "Personel hesabınız kapatıldı veya yetkiniz değişti; oturum kapatıldı. Yetkiniz değiştiyse sicilinizle yeniden giriş yapın."
+                    "Bu telefondaki personel hesabı kapatıldı: size yeni davet verilmiş ya da yetkiniz değişmiş olabilir. Yöneticinize başvurun."
                 )
             }
-            if (kayit.gecici) {
-                oturumuUnut()
-                return BaslangicSonucu.GirisGerekli(SIFIRLANDI)
-            }
-            val erisim = HesapKripto.erisimCoz(kayit, kp)
-            if (erisim == null) {
-                oturumuUnut()
-                return BaslangicSonucu.GirisGerekli("Erişim anahtarları yenilendi. Lütfen yeniden giriş yapın.")
-            }
-            val yeni = o.copy(ad = erisim.ad, pid = erisim.pid, kisisel = KisiselErisim(erisim.token, erisim.kisiselRepo, erisim.hesapRepo))
-            if (yeni != o) {
-                o = yeni
-                oturumuSakla(o)
+            d.durum?.let { s ->
+                val yeni = o.copy(ad = s.ad, kisisel = e.copy(token = s.token?.takeIf { it.isNotBlank() } ?: e.token))
+                if (yeni != o) {
+                    o = yeni
+                    oturumuSakla(o)
+                    yerelHesap(o.kullanici)?.let { hesabiSakla(it.copy(ad = o.ad, erisim = o.kisisel!!)) }
+                }
             }
             BaslangicSonucu.Hazir(o, cevrimdisi = false)
         } catch (ex: IOException) {
             BaslangicSonucu.Hazir(o, cevrimdisi = true)
         } catch (ex: HttpHatasi) {
             BaslangicSonucu.Hazir(o, cevrimdisi = true)
-        } catch (ex: IslemHatasi) {
-            BaslangicSonucu.Hazir(o, cevrimdisi = true)
         }
+    }
+
+    /** Cihazda başka bir kullanıcının veya aynı kişinin başka yetkisinin verisi varsa silinir. */
+    private fun yerelSahibi(kimlik: String) {
+        val onceki = yerel.sonKullanici
+        if (onceki != kimlik) yerel.hepsiniSil()
+        yerel.sonKullanici = kimlik
     }
 
     /** Kullanıcı adı + şifre ile giriş (TASARIM §3.3 adım 1-4). Hata durumunda GirisHatasi (Türkçe mesaj). */
@@ -189,6 +257,8 @@ class OturumYoneticisi(
         if (!yapilandirildi) throw GirisHatasi("Uygulama yapılandırılmamış (depo sahibi belirsiz). Yöneticinize başvurun.")
         val ad = FmKripto.kullaniciAdiNormal(kullaniciAdi)
         if (ad.isEmpty() || sifre.isEmpty()) throw GirisHatasi("Kullanıcı adı ve şifre gerekli.")
+        yerelGiris(ad, sifre)?.let { return it }
+        val telefonda = yerelHesap(ad) != null
         val repo = ayar.varsayilanRepo(sahip)
         val (kj, ej) = try {
             Pair(
@@ -196,7 +266,7 @@ class OturumYoneticisi(
                 ayar.acikOku(repo, "erisim.enc") ?: throw GirisHatasi("Erişim dosyası bulunamadı. Yöneticinize başvurun."),
             )
         } catch (e: IOException) {
-            throw GirisHatasi("İnternet bağlantısı yok. Giriş için internet gerekli.")
+            throw GirisHatasi(if (telefonda) "Kullanıcı adı veya şifre hatalı" else "İnternet bağlantısı yok. Giriş için internet gerekli.")
         } catch (e: HttpHatasi) {
             throw GirisHatasi("Kullanıcı listesi indirilemedi (${e.kod}).")
         }
@@ -205,14 +275,6 @@ class OturumYoneticisi(
         val cozum = try {
             coz(kj, ej, ad, sifre)
         } catch (e: KriptoHatasi) {
-            // Amir/yönetici listesinde yoksa yalnız kendini gören personel hesabı olabilir (TASARIM §12.3).
-            if (e.tur == KriptoHataTuru.HATALI_SIFRE && !listedeVar(kj, ad)) {
-                try {
-                    calisanCoz(ad, sifre, api = false)?.let { return calisanGirisi(it) }
-                } catch (ex: KriptoHatasi) {
-                    // raw kopya gecikmiş olabilir; aşağıda taze veriyle yeniden denenir
-                }
-            }
             // Raw önbelleği gecikmiş olabilir (yeni eklenen / sıfırlanan kullanıcı): API'den taze veriyle bir kez daha dene.
             val taze = if (e.tur == KriptoHataTuru.HATALI_SIFRE || e.tur == KriptoHataTuru.ERISIM) {
                 try {
@@ -225,13 +287,6 @@ class OturumYoneticisi(
             } else {
                 null
             }
-            if (e.tur == KriptoHataTuru.HATALI_SIFRE && !listedeVar(taze?.first ?: kj, ad)) {
-                try {
-                    calisanCoz(ad, sifre, api = true)?.let { return calisanGirisi(it) }
-                } catch (ex: KriptoHatasi) {
-                    throw GirisHatasi(girisMesaji(ex))
-                }
-            }
             if (taze == null) throw GirisHatasi(girisMesaji(e))
             try {
                 coz(taze.first, taze.second, ad, sifre)
@@ -241,47 +296,30 @@ class OturumYoneticisi(
         }
 
         yerelSahibi(cozum.kullanici)
+        kasa.sil(hesapAdi(cozum.kullanici)) // artık amir/yönetici: telefonda kalmış personel hesabı geçersiz
 
         if (cozum.gecici) return GirisSonucu.SifreBelirle(cozum)
-        val o = oturumOlustur(cozum)
-        oturumuSakla(o)
-        return GirisSonucu.Tamam(o)
+        oturumuSakla(oturumOlustur(cozum))
+        kisiselTazele()
+        return GirisSonucu.Tamam(oturum!!)
     }
 
     /** İlk giriş / sıfırlama sonrası zorunlu yeni şifre (TASARIM §3.3 adım 2). */
     suspend fun yeniSifreBelirle(cozum: IlkGiris, yeniSifre: String): Oturum {
         AyarKurallari.sifreKuraliHatasi(yeniSifre, cozum.kullanici)?.let { throw IslemHatasi(it) }
         return when (cozum) {
-            is CalisanCozumu -> calisanSifreBelirle(cozum, yeniSifre)
+            is DavetCozumu -> davetTamamla(cozum, yeniSifre)
             is GirisCozumu -> amirSifreBelirle(cozum, yeniSifre)
             else -> throw IslemHatasi("Yeniden giriş yapın.")
         }
     }
 
-    private suspend fun calisanSifreBelirle(c: CalisanCozumu, yeniSifre: String): Oturum {
-        yaz {
-            hesaplar.guncelle(c.erisim.token, c.erisim.hesapRepo, "hesap: sifre", c.kayit.h) { mevcut ->
-                if (mevcut == null) throw IslemHatasi("Personel hesabınız bulunamadı. Yöneticinize başvurun.")
-                if (!mevcut.gecici || mevcut.ct != c.kayit.ct) throw IslemHatasi("Kaydınız bu sırada değişti. Lütfen yeniden giriş yapın.")
-                HesapKripto.kaliciHesap(mevcut, c.kullanici, c.kp, yeniSifre, OffsetDateTime.now())
-            }
-        }
-        return calisanOturumu(c).also { oturumuSakla(it) }
-    }
-
+    /** Personelin şifresi yalnız bu telefondadır (§12.3). */
     private suspend fun calisanSifreDegistir(o: Oturum, eskiSifre: String, yeniSifre: String) {
-        val e = o.kisisel ?: throw IslemHatasi("Erişim bilgisi eksik. Yeniden giriş yapın.")
-        yaz {
-            hesaplar.guncelle(e.token, e.hesapRepo, "hesap: sifre", o.h) { mevcut ->
-                if (mevcut == null) throw IslemHatasi("Personel hesabınız bulunamadı.")
-                if (mevcut.gecici) throw IslemHatasi("Şifreniz sıfırlanmış. Oturumu kapatıp geçici şifreyle giriş yapın.")
-                val c = try {
-                    HesapKripto.coz(mevcut, eskiSifre, biber, OffsetDateTime.now())
-                } catch (ex: KriptoHatasi) {
-                    throw IslemHatasi("Mevcut şifre hatalı.")
-                }
-                HesapKripto.kaliciHesap(mevcut, o.kullanici, c.kp, yeniSifre, OffsetDateTime.now())
-            }
+        val h = yerelHesap(o.kullanici) ?: throw IslemHatasi("Bu telefondaki hesap okunamadı. Yöneticinizden yeni davet isteyin.")
+        withContext(Dispatchers.Default) {
+            val kp = HesapKripto.yerelAc(h, eskiSifre) ?: throw IslemHatasi("Mevcut şifre hatalı.")
+            hesabiSakla(HesapKripto.yerelHesap(h.kullanici, h.ad, h.pid, h.erisim, kp, yeniSifre))
         }
     }
 
@@ -297,9 +335,9 @@ class OturumYoneticisi(
                 FmKripto.kaliciKayit(mevcut, cozum.kullanici, cozum.anahtar, yeniSifre, OffsetDateTime.now())
             }
         }
-        val o = oturumOlustur(cozum)
-        oturumuSakla(o)
-        return o
+        oturumuSakla(oturumOlustur(cozum))
+        kisiselTazele()
+        return oturum!!
     }
 
     /** Ayarlar → Şifre değiştir (TASARIM §3.3 adım 6). */
@@ -326,13 +364,13 @@ class OturumYoneticisi(
     }
 
     /** Yazma hatalarını kullanıcı mesajına çevirir. */
-    private suspend fun yaz(blok: suspend () -> Unit) {
+    private suspend fun yaz(agIletisi: String = "İnternet bağlantısı yok. Şifre işlemi için internet gerekli.", blok: suspend () -> Unit) {
         try {
             blok()
         } catch (e: IslemHatasi) {
             throw e
         } catch (e: IOException) {
-            throw IslemHatasi("İnternet bağlantısı yok. Şifre işlemi için internet gerekli.")
+            throw IslemHatasi(agIletisi)
         } catch (e: HttpHatasi) {
             throw IslemHatasi("Şifre kaydedilemedi: ${e.message}")
         }
@@ -399,14 +437,13 @@ class OturumYoneticisi(
                     return BaslangicSonucu.GirisGerekli("Erişim anahtarları yenilendi. Lütfen yeniden giriş yapın.")
                 }
                 val yeniAyar = erisim.ayarRepo?.takeIf { it.isNotBlank() } ?: repo
-                if (erisim.token != o.token || erisim.veriRepo != o.veriRepo || yeniAyar != o.ayarRepo ||
-                    erisim.kisisel != o.kisisel
-                ) {
-                    o = o.copy(token = erisim.token, veriRepo = erisim.veriRepo, ayarRepo = yeniAyar, kisisel = erisim.kisisel)
+                if (erisim.token != o.token || erisim.veriRepo != o.veriRepo || yeniAyar != o.ayarRepo) {
+                    o = o.copy(token = erisim.token, veriRepo = erisim.veriRepo, ayarRepo = yeniAyar)
                     oturumuSakla(o)
                 }
             }
-            return BaslangicSonucu.Hazir(o, cevrimdisi = false)
+            kisiselTazele()
+            return BaslangicSonucu.Hazir(oturum ?: o, cevrimdisi = false)
         } catch (e: IOException) {
             return BaslangicSonucu.Hazir(o, cevrimdisi = true)
         } catch (e: HttpHatasi) {
@@ -421,10 +458,10 @@ class OturumYoneticisi(
         oturum = null
     }
 
-    /** Oturumu kapatır ve cihazdaki tüm verileri siler. */
+    /** Oturumu kapatır ve cihazdaki tüm verileri siler. Personelin şifresiyle kilitli hesabı kalır (yeniden girebilsin). */
     fun tamCikis() {
         oturum = null // önce: süren isteklerin yanıtı artık yazılmaz
-        kasa.hepsiniSil()
+        kasa.sil(KASA_ADI)
         yerel.hepsiniSil()
     }
 

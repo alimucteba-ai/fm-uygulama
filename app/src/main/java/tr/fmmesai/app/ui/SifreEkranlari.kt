@@ -85,7 +85,7 @@ private fun KuralListesi(yeni: String, sicil: String) {
 
 /** İlk giriş / sıfırlama sonrası zorunlu "Yeni şifre belirle" ekranı (TASARIM §3.3 adım 2; V3 §7-2). */
 @Composable
-fun YeniSifreEkrani(vm: AnaViewModel, kullanici: String, ad: String) {
+fun YeniSifreEkrani(vm: AnaViewModel, kullanici: String, ad: String, davetle: Boolean = false) {
     var yeni by rememberSaveable { mutableStateOf("") }
     var tekrar by rememberSaveable { mutableStateOf("") }
     var gorunur by rememberSaveable { mutableStateOf(false) }
@@ -104,7 +104,12 @@ fun YeniSifreEkrani(vm: AnaViewModel, kullanici: String, ad: String) {
         ) {
             Text("Hoş geldiniz, $ad", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Geçici şifreyle giriş yaptınız (kullanıcı adı: $kullanici). Devam etmek için kendi şifrenizi belirleyin.",
+                if (davetle) {
+                    "Davetiniz açıldı (kullanıcı adı: $kullanici). Kendi şifrenizi belirleyin. Hesabınız yalnız bu telefonda durur; " +
+                        "şifrenizi unutursanız veya telefon değiştirirseniz yöneticinizden yeni davet istersiniz."
+                } else {
+                    "Geçici şifreyle giriş yaptınız (kullanıcı adı: $kullanici). Devam etmek için kendi şifrenizi belirleyin."
+                },
                 style = MaterialTheme.typography.bodyLarge,
             )
             KuralListesi(yeni, kullanici)

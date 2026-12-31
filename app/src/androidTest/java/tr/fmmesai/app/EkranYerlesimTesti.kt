@@ -52,6 +52,9 @@ import tr.fmmesai.app.kripto.KullaniciMeta
 import tr.fmmesai.app.ui.AnaViewModel
 import tr.fmmesai.app.ui.CalisanAnaIcerik
 import tr.fmmesai.app.ui.CalisanYillikIcerik
+import tr.fmmesai.app.ui.DavetAcIcerik
+import tr.fmmesai.app.ui.DavetGosterIcerik
+import tr.fmmesai.app.ui.DavetGosterimi
 import tr.fmmesai.app.ui.FmGirisEkrani
 import tr.fmmesai.app.ui.KullaniciEkleEkrani
 import tr.fmmesai.app.ui.KullanicilarEkrani
@@ -62,6 +65,8 @@ import tr.fmmesai.app.ui.TaleplerIcerik
 import tr.fmmesai.app.ui.TaleplerimIcerik
 import tr.fmmesai.app.ui.TarihSecici
 import tr.fmmesai.app.ui.TelafiSecici
+import tr.fmmesai.app.ui.UygulamaDurumu
+import tr.fmmesai.app.ui.UygulamaKoku
 import tr.fmmesai.app.ui.YeniSifreEkrani
 import tr.fmmesai.app.ui.YerleskeAtaDiyalogu
 import tr.fmmesai.app.ui.Yukleme
@@ -399,6 +404,70 @@ class EkranYerlesimTesti {
         goruntu("rol")
         dokun("Ekle")
         assertEquals("9999|calisan", eklenen)
+    }
+
+    private val ornekDavet = DavetGosterimi("9999", "9999", "FMDAVET1." + "Uydurma-davet_0123456789".repeat(17) + ".")
+
+    @Test
+    fun davetAc_klavyeAcik() {
+        dikeyde()
+        var olay = ""
+        goster { DavetAcIcerik(true, "Uydurma hata iletisi", false, okut = { olay += "O" }, yapistir = { olay += "Y" }, ac = { s, p -> olay += "A:$s:$p" }, geri = {}) }
+        for (m in listOf("Kare kodu okut", "Davet metnini yapıştır")) {
+            dugme(m).performScrollTo()
+            dokun(m)
+        }
+        rule.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextInput("9999")
+        rule.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextInput("1234")
+        sifreEkrani("Daveti aç")
+        dokun("Daveti aç")
+        assertEquals("OYA:9999:1234", olay)
+    }
+
+    @Test
+    fun davetAc_acilis() {
+        goster { DavetAcIcerik(false, null, false, okut = {}, yapistir = {}, ac = { _, _ -> }, geri = {}) }
+        goruntu("acilis")
+        for (m in listOf("Kare kodu okut", "Davet metnini yapıştır", "Daveti aç")) {
+            dugme(m).performScrollTo()
+            tamGorunur(m)
+        }
+    }
+
+    /** Kare kod dikeyde tam görünür ve okunabilir büyüklükte olmalı. */
+    @Test
+    fun davetGoster() {
+        var olay = ""
+        goster { DavetGosterIcerik(ornekDavet, paylas = { olay += "P" }, kapat = { olay += "T" }) }
+        val kod = rule.onNode(hasContentDescription("Davet kare kodu"))
+        kod.performScrollTo()
+        goruntu("kod")
+        val r = kutu(kod)
+        assertTrue("kare değil: $r", kotlin.math.abs(r.width() - r.height()) <= 1)
+        assertTrue("kare kod küçük: ${r.width()} px", r.width() >= 260 * rule.activity.resources.displayMetrics.density)
+        if (!yatay) icerikGorunur(kod, "kare kod")
+        for (m in listOf("Tamam", "Mesajla paylaş")) {
+            dugme(m).performScrollTo()
+            dokun(m)
+        }
+        goruntu("alt")
+        assertEquals("TP", olay)
+    }
+
+    /** Giriş ekranından davet ekranına geçilir, geri tuşuyla dönülür; ekran görüntüsü kapalıdır. */
+    @Test
+    fun giris_davetimVar() {
+        goster { UygulamaKoku(vm()) }
+        bekle("giriş ekranı açılmadı") { vm().durum.value is UygulamaDurumu.Giris }
+        dugme("Davetim var").performScrollTo()
+        dokun("Davetim var")
+        rule.onNode(hasText("Davetle ilk giriş")).assertExists()
+        val gizli = android.view.WindowManager.LayoutParams.FLAG_SECURE
+        assertTrue(rule.activity.window.attributes.flags and gizli != 0)
+        cihaz.pressBack()
+        rule.waitForIdle()
+        dugme("Davetim var").assertExists()
+        assertEquals(0, rule.activity.window.attributes.flags and gizli)
     }
 
     @Test

@@ -12,76 +12,69 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import tr.fmmesai.app.kripto.FmKripto
 import tr.fmmesai.app.kripto.HesapKaydi
 import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.HesapMeta
 import tr.fmmesai.app.kripto.HesaplarDosyasi
+import tr.fmmesai.app.kripto.KisiselErisim
 import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** fm-hesap/hesaplar.json okuma ve tek commit'lik yazma (TASARIM §12.3, §3.5). */
-class HesapDeposu(private val github: GitHubIstemci, private val ayar: AyarDeposu) {
+/** Açılmış hesap listesi. okunamayan: çözülemeyen kayıt sayısı. */
+class HesapListesi(val erisim: KisiselErisim, val metalar: List<HesapMeta>, val okunamayan: Int)
 
-    fun varsayilanRepo(sahip: String) = "$sahip/fm-hesap"
+/** fm-veri/personel-hesaplari.json (TASARIM §12.2). Yalnız amir/yönetici oturumuyla. */
+class HesapDeposu(private val github: GitHubIstemci) {
 
-    private fun coz(metin: String?): HesaplarDosyasi = try {
-        metin?.let { HesapKripto.oku(it) } ?: HesaplarDosyasi()
-    } catch (e: Exception) {
-        throw IslemHatasi("Personel hesap listesi okunamadı.")
+    private class Acik(val dosya: HesaplarDosyasi, val erisim: KisiselErisim, val cozulen: List<Pair<HesapKaydi, HesapMeta?>>)
+
+    private fun ac(metin: String, k: ByteArray): Acik {
+        val d = try {
+            HesapKripto.oku(metin)
+        } catch (e: Exception) {
+            throw IslemHatasi("Personel hesap listesi okunamadı.")
+        }
+        val e = HesapKripto.erisimCoz(d.erisim, k)
+            ?: throw IslemHatasi("Erişim anahtarları yenilenmiş. Oturumu kapatıp yeniden giriş yapın.")
+        return Acik(d, e, d.hesaplar.map { it to HesapKripto.metaCoz(it, k) })
     }
 
-    suspend fun oku(repo: String, token: String): HesaplarDosyasi = coz(ayar.tazeOku(repo, DOSYA, token))
+    /** Dosya yoksa (kişisel depo kurulmamış) null. */
+    suspend fun oku(o: Oturum): HesapListesi? {
+        val d = github.dosyaOku(o.token, o.veriRepo, DOSYA) ?: return null
+        val a = ac(d.icerik, FmKripto.b64Coz(o.k))
+        val m = a.cozulen.mapNotNull { it.second }
+        return HesapListesi(a.erisim, m, a.dosya.okunamayan.size + a.cozulen.size - m.size)
+    }
 
     /**
-     * Kimliksiz okuma (giriş). Depo yoksa null. api = false: raw (gecikebilir; hatada null, ardından API denenir),
-     * true: API (taze; HTTP hatası çağırana çıkar ki "şifre hatalı" sanılmasın).
+     * Listeyi taze içerik üzerinden değiştirir; yalnız değişen kayıt yeniden şifrelenir, çözülemeyenler korunur.
+     * Arada başkası yazarsa yeniden (en çok 4 kez).
      */
-    suspend fun acikOku(repo: String, api: Boolean): HesaplarDosyasi? {
-        if (api) return github.apiHamDosya(repo, DOSYA, null)?.let { coz(it) }
-        return try {
-            github.acikDosya(repo, DOSYA)?.let { coz(it) }
-        } catch (e: IOException) {
-            throw e
-        } catch (e: HttpHatasi) {
-            null
-        } catch (e: IslemHatasi) {
-            null
-        }
-    }
-
-    /** Taze okuma; dosya yoksa null. */
-    suspend fun okuVarsa(repo: String, token: String): HesaplarDosyasi? = ayar.tazeOku(repo, DOSYA, token)?.let { coz(it) }
-
-    /** Yalnız `h` kaydını değiştirir; hesapla null dönerse siler. Arada başkası yazarsa taze veriyle yeniden (en çok 3). */
-    suspend fun guncelle(token: String, repo: String, mesaj: String, h: String, hesapla: (HesapKaydi?) -> HesapKaydi?) {
+    suspend fun guncelle(o: Oturum, mesaj: String, degistir: (List<HesapMeta>) -> List<HesapMeta>) {
+        val k = FmKripto.b64Coz(o.k)
         var deneme = 0
         while (true) {
-            val sha = github.anaDalSha(token, repo)
-            val agac = github.commitAgaci(token, repo, sha)
-            val d = coz(github.apiHamDosya(repo, DOSYA, token, ref = sha))
-            val yeni = withContext(Dispatchers.Default) { hesapla(HesapKripto.bul(d, h)) }
-            val liste = d.hesaplar.filterNot { it.h.equals(h, ignoreCase = true) } + listOfNotNull(yeni)
-            // Aynı h'li okunamayan kayıt yenisiyle değişir; diğerleri korunur.
-            val bozuk = d.okunamayan.filterNot { e ->
-                (((e as? JsonObject)?.get("h")) as? JsonPrimitive)?.contentOrNull.equals(h, ignoreCase = true)
-            }
+            val d = github.dosyaOku(o.token, o.veriRepo, DOSYA) ?: throw IslemHatasi("Personel hesap listesi bulunamadı; PC'den kurulum yapılmalı.")
+            val a = ac(d.icerik, k)
+            val eski = a.cozulen.mapNotNull { it.second }
+            val yeni = degistir(eski)
+            if (yeni == eski) return
+            val duran = a.cozulen.filter { (_, m) -> m == null || m in yeni }.map { it.first }
+            val yazilan = yeni.filter { it !in eski }.map { HesapKripto.metaSifrele(k, it) }
             try {
-                val metin = HesapKripto.yaz(d.copy(hesaplar = liste, okunamayan = bozuk))
-                github.tekCommitYaz(token, repo, sha, agac, mapOf(DOSYA to metin), mesaj, yarisKorumali = true)
+                github.dosyaYaz(o.token, o.veriRepo, DOSYA, HesapKripto.yaz(a.dosya.copy(hesaplar = duran + yazilan)), d.sha, mesaj)
                 return
             } catch (e: CakismaHatasi) {
-                if (++deneme > 3) throw IslemHatasi("Hesap deposu aynı anda başka bir işlemle değişti. Lütfen tekrar deneyin.")
+                if (++deneme > 4) throw IslemHatasi("Hesap listesi aynı anda başka bir işlemle değişti. Lütfen tekrar deneyin.")
             }
         }
     }
 
-    private companion object {
-        const val DOSYA = "hesaplar.json"
+    companion object {
+        const val DOSYA = "personel-hesaplari.json"
     }
 }
 
@@ -146,15 +139,7 @@ class KisiselDepo(
     private fun sakla(o: Oturum, yaz: () -> Unit) =
         yerel.oturumAciksa({ oturumSaglayici()?.let { it.kullanici == o.kullanici && it.calisan == o.calisan } == true }, yaz)
 
-    /** tam: bütün hesaplar çözülebildi (eksik listeyle dosya temizlenmesin). */
-    private class Kisiler(val metalar: List<HesapMeta>, val tam: Boolean)
-
-    private suspend fun kisiler(o: Oturum): Kisiler {
-        val k = FmKripto.b64Coz(o.k)
-        val d = hesaplar.oku(o.kisisel!!.hesapRepo, o.kisisel.token)
-        val m = d.hesaplar.mapNotNull { HesapKripto.metaCoz(it, k) }
-        return Kisiler(m, tam = d.okunamayan.isEmpty() && m.size == d.hesaplar.size)
-    }
+    private suspend fun kisiler(o: Oturum): List<HesapMeta> = hesaplar.oku(o)?.metalar.orEmpty()
 
     /** Her personelin dosyalarını fm-veri'ye eşitler; yazılan dosya sayısını döner. Ağ hatası çağırana çıkar. */
     suspend fun yayimla(): Int = yayinKilidi.withLock {
@@ -165,10 +150,10 @@ class KisiselDepo(
         while (true) {
             // Sıra önemli (§12.5): önce hedefin ref'i, sonra kaynak. Böylece eski veri yeninin üstüne yazılamaz.
             val ref = github.anaDalSha(e.token, e.kisiselRepo)
-            val kisiler = kisiler(o)
-            val metalar = kisiler.metalar
+            val hepsi = kisiler(o)
             val agac = github.agacListele(e.token, e.kisiselRepo, ref).associate { it.yol to it.sha }
-            val silinecek = if (kisiler.tam) KisiselKurallari.temizlenecekler(agac.keys, metalar.map { it.pid }.toSet()) else emptyList()
+            val metalar = hepsi.filter { KisiselKurallari.iptalIsareti(it.pid) !in agac }
+            val silinecek = KisiselKurallari.temizlenecekler(agac.keys)
             if (metalar.isEmpty() && silinecek.isEmpty()) return 0
             val kl = ayar.tazeOku(ayarRepo(o), "kullanicilar.json", o.token) ?: throw IslemHatasi("Kullanıcı listesi bulunamadı.")
             val girebilenler = FmKripto.kullanicilarOku(kl).kullanicilar.filter { !it.gecici }.mapNotNull {
@@ -209,32 +194,72 @@ class KisiselDepo(
         0
     }
 
-    private suspend fun degistir(mesaj: String, hesapla: (yollar: List<String>) -> Map<String, String?>) {
-        val o = oturum() ?: return
+    /** fm-kisisel'i tek commit'te değiştirir; dal bu arada ilerlediyse taze ağaçla baştan. */
+    private suspend fun degistir(mesaj: String, hesapla: suspend (o: Oturum, agac: Map<String, String>) -> Map<String, String?>) {
+        val o = oturum() ?: throw IslemHatasi("Oturum açık değil.")
         val e = o.kisisel!!
         var deneme = 0
         while (true) {
             val ref = github.anaDalSha(e.token, e.kisiselRepo)
-            val degisen = hesapla(github.agacListele(e.token, e.kisiselRepo, ref).map { it.yol })
+            val degisen = hesapla(o, github.agacListele(e.token, e.kisiselRepo, ref).associate { it.yol to it.sha })
             if (degisen.isEmpty()) return
             try {
                 github.topluYaz(e.token, e.kisiselRepo, ref, degisen, mesaj)
                 return
             } catch (ex: CakismaHatasi) {
-                if (++deneme > 3) throw ex
+                if (++deneme > 3) throw IslemHatasi("Kişisel depo şu an yazılamadı (çakışma). Tekrar deneyin.")
             }
         }
     }
 
-    /** Hesap silinmeden önce: temizlik yarıda kalırsa sonraki eşitleme tamamlar. */
-    suspend fun silmeIsaretle(pid: String) = degistir("isaret") { yollar ->
-        val y = KisiselKurallari.silmeIsareti(pid)
-        if (y in yollar) emptyMap() else mapOf(y to "silinecek")
+    private fun kapatma(agac: Map<String, String>, pid: String): Map<String, String?> {
+        val silinen: Map<String, String?> = agac.keys.filter { KisiselKurallari.kisininDosyasiMi(it, pid) }.associateWith { null }
+        val isaret = KisiselKurallari.iptalIsareti(pid)
+        return if (isaret in agac) silinen else silinen + (isaret to "iptal")
     }
 
-    /** Silinen hesabın kişisel dosyaları, talepleri ve işareti. */
-    suspend fun dosyalariSil(pid: String) = degistir("temizle") { yollar ->
-        yollar.filter { KisiselKurallari.kisininDosyasiMi(it, pid) }.associateWith { null }
+    /**
+     * Davetin deposu tarafı, tek commit (§12.3 adım 2): davet durumu yazılır; önceki davetlerin açık/kapalı talepleri yeni
+     * anahtarla yeni klasöre taşınır, eski klasörler kapatılır. Bundan sonra eski telefon ve eski davet geçersizdir.
+     */
+    suspend fun davetYaz(meta: HesapMeta) = degistir("davet") { o, agac ->
+        if (KisiselKurallari.iptalIsareti(meta.pid) in agac) throw IslemHatasi("Bu kişiye bu sırada başka bir davet verilmiş. Listeyi yenileyin.")
+        val kp = FmKripto.b64Coz(meta.kp)
+        val sonuc = LinkedHashMap<String, String?>()
+        for (e in meta.eski.filter { KisiselKurallari.iptalIsareti(it.pid) !in agac }) {
+            for ((yol, sha) in agac.filterKeys { it.startsWith(KisiselKurallari.talepKlasoru(e.pid)) }) {
+                val yeniYol = KisiselKurallari.talepKlasoru(meta.pid) + yol.removePrefix(KisiselKurallari.talepKlasoru(e.pid))
+                if (yeniYol in agac || yeniYol in sonuc) continue
+                val d = KisiselKurallari.talepOku(FmKripto.b64Coz(e.kp), yol, blob(o, sha)) ?: continue
+                sonuc[yeniYol] = KisiselKurallari.talepZarfla(kp, yeniYol, d)
+            }
+            sonuc += kapatma(agac, e.pid)
+        }
+        val yol = KisiselKurallari.davetYolu(meta.pid)
+        sonuc[yol] = KisiselKurallari.davetZarfla(kp, yol, DavetDurumu(ad = meta.ad, sonGecerlilik = meta.davetSon.orEmpty()))
+        sonuc
+    }
+
+    /** Hesabın kişisel dosyalarını siler ve kalıcı iptal işaretini koyar (tek commit). Yeniden çağrılabilir. */
+    suspend fun kapat(meta: HesapMeta) = degistir("iptal") { _, agac ->
+        val pidler = listOf(meta.pid) + meta.eski.map { it.pid }.filter { p -> agac.keys.any { KisiselKurallari.kisininDosyasiMi(it, p) } }
+        pidler.fold(emptyMap<String, String?>()) { t, p -> t + kapatma(agac, p) }
+    }
+
+    /** Kullanıcı listesi için: pid → davet durumu. iptal: kapatma yarıda kalmış hesaplar. */
+    class DavetDurumlari(val durumlar: Map<String, DavetDurumu>, val iptal: Set<String>)
+
+    suspend fun davetDurumlari(metalar: List<HesapMeta>): DavetDurumlari {
+        val o = oturum() ?: return DavetDurumlari(emptyMap(), emptySet())
+        val agac = github.agacListele(o.kisisel!!.token, o.kisisel.kisiselRepo).associate { it.yol to it.sha }
+        val durumlar = paralel(metalar) { m ->
+            val yol = KisiselKurallari.davetYolu(m.pid)
+            m.pid to agac[yol]?.let { KisiselKurallari.davetOku(FmKripto.b64Coz(m.kp), yol, blob(o, it)) }
+        }
+        return DavetDurumlari(
+            durumlar.mapNotNull { (p, d) -> d?.let { p to it } }.toMap(),
+            metalar.map { it.pid }.filter { KisiselKurallari.iptalIsareti(it) in agac }.toSet(),
+        )
     }
 
     /** Son üç ayın bu kullanıcıya ait talepleri: açıklar üstte, sonra yeniden eskiye. */
@@ -242,7 +267,7 @@ class KisiselDepo(
         val o = oturum() ?: return emptyList()
         val e = o.kisisel!!
         val k = FmKripto.b64Coz(o.k)
-        val kisiler = kisiler(o).metalar.associateBy { it.pid }
+        val kisiler = kisiler(o).associateBy { it.pid }
         val buAy = YearMonth.from(bugun())
         val aylar = (0L..2L).map { buAy.minusMonths(it).toString() }
         val dosyalar = github.agacListele(e.token, e.kisiselRepo).filter {
@@ -255,13 +280,13 @@ class KisiselDepo(
         }.flatten()
         val kayitHaritasi = acilan.filter { it.third.duzeltme }.map { FmKurallari.ay(it.third.tarih) }.distinct()
             .flatMap { kayitlar.ayKayitlariTaze(it) }.let { KisiselKurallari.tekille(it) }.associateBy { it.id }
-        val kabuller = bekleyenKabuller().map { it.yol to it.olusturma }.toSet()
+        val kabuller = bekleyenKabuller().map { talepKimligi(it.yol) to it.olusturma }.toSet()
         val kimligim = HesapKripto.sorumluKimligi(k, o.kullanici)
         val sonuc = acilan.mapNotNull { (m, yol, t) ->
             // Başkasının kaydı için düzeltme istenemez: sicil uyuşmuyorsa kayıt yok sayılır.
             val kayit = t.kayitId?.let { kayitHaritasi[it] }?.takeIf { FmKurallari.sicilNormal(it.sicil) == FmKurallari.sicilNormal(m.kullanici) }
             if (!TalepKurallari.banaMi(t, kayit, o.rol, o.kullanici, kimligim)) null
-            else GelenTalep(m, yol, t, kayit?.takeIf { !it.silindi }, kabulBekliyor = t.acik && (yol to t.olusturma) in kabuller)
+            else GelenTalep(m, yol, t, kayit?.takeIf { !it.silindi }, kabulBekliyor = t.acik && (talepKimligi(yol) to t.olusturma) in kabuller)
         }.sortedWith(compareBy<GelenTalep> { !it.bekliyor }.thenByDescending { it.talep.olusturma })
         _acikTalep.value = sonuc.count { it.bekliyor }
         return sonuc
@@ -280,6 +305,9 @@ class KisiselDepo(
     // ------------------------------------------------------------------ kabul: kayıt depoya ulaşınca
 
     private val kabulTuru = ListSerializer(BekleyenKabul.serializer())
+
+    /** Klasörden bağımsız kimlik: yeni davette talep başka klasöre taşınır. */
+    private fun talepKimligi(yol: String) = yol.split('/').drop(2).joinToString("/")
 
     private fun bekleyenKabuller(): List<BekleyenKabul> = yerel.onbellekOku(KABUL_DOSYASI)?.let {
         try {
@@ -354,11 +382,11 @@ class KisiselDepo(
             if (kayitlar.kuyruk.value.any { it.kayit.id == b.kayitId }) continue
             try {
                 val kayit = kayitlar.ayKayitlariTaze(b.ay).let { KisiselKurallari.tekille(it) }.firstOrNull { it.id == b.kayitId }
-                val m = kisiler(o).metalar.firstOrNull { it.pid == b.pid }
+                val m = kisiler(o).firstOrNull { m -> m.pid == b.pid || m.eski.any { it.pid == b.pid } }
                 val k = karar(b, kayit, o)
                 when {
                     k == KabulKarari.DEGISMIS -> uyarilar += "Kayıt başka bir cihazda değişmiş; talep açık bırakıldı."
-                    k == KabulKarari.KABUL && m != null -> kapat(o, b.yol, FmKripto.b64Coz(m.kp), b.olusturma, TalepKurallari.KABUL, null)
+                    k == KabulKarari.KABUL && m != null -> kapat(o, b.yol.replace(b.pid, m.pid), FmKripto.b64Coz(m.kp), b.olusturma, TalepKurallari.KABUL, null)
                     !suresiGecti(b) -> continue
                     else -> uyarilar += "Bir talebin kaydı bulunamadı; talep açık bırakıldı."
                 }

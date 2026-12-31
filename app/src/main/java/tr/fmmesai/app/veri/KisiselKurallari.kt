@@ -74,23 +74,48 @@ data class Talep(
 @Serializable
 data class TalepDosyasi(val surum: Int = 1, val talepler: List<Talep> = emptyList())
 
+/** d/<pid>.json: davetin durumu (§12.3). token: kişisel PAT yenilenince PC'nin yazdığı yeni token. */
+@Serializable
+data class DavetDurumu(
+    val surum: Int = 1,
+    val ad: String,
+    val durum: String = BEKLIYOR,
+    @SerialName("son_gecerlilik") val sonGecerlilik: String,
+    val cihaz: String? = null,
+    val zaman: String? = null,
+    val token: String? = null,
+) {
+    companion object {
+        const val BEKLIYOR = "bekliyor"
+        const val KULLANILDI = "kullanildi"
+    }
+}
+
 /** Kişisel dosyaların içeriği ve yolları (TASARIM §12.4–12.5). Android'e bağımlı değildir. */
 object KisiselKurallari {
 
     fun klasor(pid: String) = "k/$pid/"
     fun talepKlasoru(pid: String) = "t/$pid/"
 
-    /** Silme işareti: hesap silinmeden önce yazılır; yarıda kalan temizliği sonraki eşitleme tamamlar (§12.8). */
-    fun silmeIsareti(pid: String) = "s/$pid"
+    /** İptal işareti: kalıcıdır; kişinin telefonu bunu görünce kapanır (§12.3, §12.8). */
+    fun iptalIsareti(pid: String) = "s/$pid"
+    fun davetYolu(pid: String) = "d/$pid.json"
 
     fun kisininDosyasiMi(yol: String, pid: String) =
-        yol.startsWith(klasor(pid)) || yol.startsWith(talepKlasoru(pid)) || yol == silmeIsareti(pid)
+        yol.startsWith(klasor(pid)) || yol.startsWith(talepKlasoru(pid)) || yol == davetYolu(pid)
 
-    /** İşaretli ve hesabı artık olmayan kişilerin dosyaları. İşaretsiz klasöre dokunulmaz (hesap listesi bozulmuş olabilir). */
-    fun temizlenecekler(yollar: Collection<String>, hesapliPidler: Set<String>): List<String> {
-        val silinen = yollar.filter { it.startsWith("s/") }.map { it.removePrefix("s/") }.filter { it.isNotEmpty() && it !in hesapliPidler }
-        return if (silinen.isEmpty()) emptyList() else yollar.filter { y -> silinen.any { kisininDosyasiMi(y, it) } }
+    /** İptal edilmiş kişilerin kalan dosyaları. İşaretsiz klasöre dokunulmaz (hesap listesi bozulmuş olabilir). */
+    fun temizlenecekler(yollar: Collection<String>): List<String> {
+        val iptal = yollar.filter { it.startsWith("s/") }.map { it.removePrefix("s/") }.toSet()
+        return yollar.filter { y -> y.split('/').let { it.size >= 2 && it[0] in setOf("k", "t", "d") && it[1].removeSuffix(".json") in iptal } }
     }
+
+    fun davetOku(kp: ByteArray, yol: String, zarf: String): DavetDurumu? =
+        ac(kp, yol, zarf) { HesapKripto.json.decodeFromString(DavetDurumu.serializer(), it) }
+
+    fun davetZarfla(kp: ByteArray, yol: String, d: DavetDurumu): String =
+        HesapKripto.zarfla(kp, yol, HesapKripto.json.encodeToString(DavetDurumu.serializer(), d))
+
     fun profilYolu(pid: String) = "k/$pid/profil.json"
     fun yilYolu(pid: String, yil: Int) = "k/$pid/$yil.json"
 

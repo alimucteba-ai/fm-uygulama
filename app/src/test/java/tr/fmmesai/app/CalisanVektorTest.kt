@@ -9,15 +9,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import tr.fmmesai.app.kripto.DavetIcerigi
 import tr.fmmesai.app.kripto.FmKripto
-import tr.fmmesai.app.kripto.HesapErisimi
 import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.HesapMeta
 import tr.fmmesai.app.kripto.KisiselErisim
+import tr.fmmesai.app.veri.DavetDurumu
 import tr.fmmesai.app.veri.FmKurallari
 import tr.fmmesai.app.veri.KisiselKurallari
 import tr.fmmesai.app.veri.PersonelDosyasi
@@ -32,33 +34,36 @@ class CalisanVektorTest {
     private fun JsonObject.m(ad: String) = getValue(ad).jsonPrimitive.content
     private val biber = v.m("biber")
     private val k = FmKripto.b64Coz(v.m("K"))
-    private val simdi: OffsetDateTime = OffsetDateTime.parse(v.m("simdi"))
-    private val dosya = HesapKripto.oku(v.m("hesaplar_json"))
+    private val dosya = HesapKripto.oku(v.m("personel_hesaplari_json"))
 
     @Test
-    fun `hesaplar acilir`() {
-        val beklenenler = v.getValue("hesaplar").jsonArray.map { it.jsonObject }
-        assertEquals(2, beklenenler.size)
-        for (b in beklenenler) {
-            assertEquals(b.m("h"), HesapKripto.hesapHash(biber, b.m("kullanici")))
-            val kayit = HesapKripto.bul(dosya, b.m("h"))!!
-            assertEquals(b.m("gecici").toBoolean(), kayit.gecici)
-            val c = HesapKripto.coz(kayit, b.m("sifre"), biber, simdi)
-            assertEquals(b.m("kullanici"), c.kullanici)
-            assertEquals(b.m("Kp"), FmKripto.b64(c.kp))
-            assertEquals(HesapKripto.json.decodeFromJsonElement(HesapErisimi.serializer(), b.getValue("erisim")), c.erisim)
-            assertEquals(HesapKripto.json.decodeFromJsonElement(HesapMeta.serializer(), b.getValue("meta")), HesapKripto.metaCoz(kayit, k))
-        }
-        for (o in v.getValue("h_ornekleri").jsonArray.map { it.jsonObject }) assertEquals(o.m("h"), HesapKripto.hesapHash(biber, o.m("kullanici")))
+    fun `hesap listesi acilir ve ayni icerikle yazilir`() {
+        val beklenen = v.getValue("hesaplar").jsonArray.map { HesapKripto.json.decodeFromJsonElement(HesapMeta.serializer(), it) }
+        assertEquals(2, beklenen.size)
+        assertTrue(beklenen.any { it.eski.isNotEmpty() })
+        assertEquals(beklenen.toSet(), dosya.hesaplar.map { HesapKripto.metaCoz(it, k) }.toSet())
+        val erisim = HesapKripto.json.decodeFromJsonElement(KisiselErisim.serializer(), v.getValue("erisim_beklenen"))
+        assertEquals(erisim, HesapKripto.erisimCoz(dosya.erisim, k))
+        assertEquals(dosya, HesapKripto.oku(HesapKripto.yaz(dosya)))
+        val baskaK = ByteArray(32) { 1 }
+        assertNull(HesapKripto.erisimCoz(dosya.erisim, baskaK))
+        // kayıt başka pid altına taşınırsa açılmaz
+        assertNull(HesapKripto.metaCoz(dosya.hesaplar[0].copy(pid = dosya.hesaplar[1].pid), k))
         for (o in v.getValue("sorumlu_ornekleri").jsonArray.map { it.jsonObject }) assertEquals(o.m("id"), HesapKripto.sorumluKimligi(k, o.m("kullanici")))
     }
 
     @Test
-    fun `erisim kisisel alani okunur`() {
-        val e = FmKripto.erisimCoz(FmKripto.erisimDosyasiOku(v.getValue("erisim_enc").toString()), k)
-        val b = v.getValue("erisim_beklenen").jsonObject
-        assertEquals(b.m("token"), e.token)
-        assertEquals(HesapKripto.json.decodeFromJsonElement(KisiselErisim.serializer(), b.getValue("kisisel")), e.kisisel)
+    fun `davet ve davet durumu acilir`() {
+        val i = HesapKripto.davetCoz(v.m("davet"), v.m("kullanici"), v.m("ilk_sifre"), biber)
+        assertEquals(HesapKripto.json.decodeFromJsonElement(DavetIcerigi.serializer(), v.getValue("davet_beklenen")), i)
+        assertFalse(HesapKripto.davetSuresiDoldu(i, OffsetDateTime.parse(v.m("simdi"))))
+        assertEquals(v.m("davet"), HesapKripto.davetBul("x " + v.m("davet") + " y"))
+        val durumlar = v.getValue("davet_dosyalari").jsonArray.map { it.jsonObject }
+        assertEquals(2, durumlar.size)
+        for (d in durumlar) assertEquals(
+            HesapKripto.json.decodeFromJsonElement(DavetDurumu.serializer(), d.getValue("beklenen")),
+            KisiselKurallari.davetOku(FmKripto.b64Coz(d.m("Kp")), d.m("yol"), d.m("zarf")),
+        )
     }
 
     @Test

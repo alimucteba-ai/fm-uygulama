@@ -90,8 +90,6 @@ data class ErisimBilgisi(
     val token: String,
     @SerialName("veri_repo") val veriRepo: String,
     @SerialName("ayar_repo") val ayarRepo: String? = null,
-    /** Yalnız kişisel depo kurulduysa (TASARIM §12.2). */
-    val kisisel: KisiselErisim? = null,
 )
 
 /** Geçici şifreyle girip yeni şifre belirleyecek kişi. */

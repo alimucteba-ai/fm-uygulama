@@ -117,6 +117,7 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
     val isleniyor by vm.kullaniciIsleniyor.collectAsState()
     val bilgi by vm.kullaniciBilgi.collectAsState()
     val personel by vm.personel.collectAsState()
+    val davet by vm.verilenDavet.collectAsState()
     var ekleAcik by remember { mutableStateOf(false) }
     val listeDurumu = rememberLazyListState()
     var onay by remember { mutableStateOf<KullaniciOnayi?>(null) }
@@ -126,6 +127,11 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
         return
     }
     LaunchedEffect(Unit) { vm.kullanicilarYukle() }
+
+    davet?.let {
+        DavetGosterEkrani(it, vm.indirmeLinki, kapat = { vm.davetKapat() })
+        return
+    }
 
     if (ekleAcik) {
         KullaniciEkleEkrani(personel.veri, kapat = { ekleAcik = false }, kisiselKurulu = oturum.kisisel != null) { sicil, ad, rol, yerleske ->
@@ -210,18 +216,26 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
         val tehlike: Boolean
         when (o) {
             is KullaniciOnayi.Sifirla -> {
-                baslik = "Şifre sıfırlansın mı?"
-                metin = "${o.satir.meta?.ad} (${o.satir.meta?.kullanici}) için geçici şifre oluşturulur; 7 gün geçerlidir. " +
-                    "Kişinin cihazındaki oturum kapanır."
-                dugme = "Sıfırla"
-                ikon = R.drawable.ik_anahtar
+                val kisi = "${o.satir.meta?.ad} (${o.satir.meta?.kullanici})"
+                if (o.satir.calisan) {
+                    baslik = "Yeni davet verilsin mi?"
+                    metin = "$kisi için yeni davet oluşturulur; 7 gün geçerlidir, bir kez kullanılır. " +
+                        "Önceki davet ve kişinin telefonundaki hesap geçersiz olur; talepleri korunur."
+                    dugme = "Davet oluştur"
+                    ikon = R.drawable.ik_kare_kod
+                } else {
+                    baslik = "Şifre sıfırlansın mı?"
+                    metin = "$kisi için geçici şifre oluşturulur; 7 gün geçerlidir. Kişinin cihazındaki oturum kapanır."
+                    dugme = "Sıfırla"
+                    ikon = R.drawable.ik_anahtar
+                }
                 tehlike = false
             }
             is KullaniciOnayi.Rol -> {
                 baslik = "Rol değiştirilsin mi?"
                 metin = "${o.satir.meta?.ad}: ${rolMetni(o.satir.meta?.rol)} → ${rolMetni(o.yeniRol)}" + when {
                     o.satir.calisan -> "\n\nKişinin oturumu kapanır, eski talepleri silinir; geçici şifreyle yeniden girer."
-                    o.yeniRol == "calisan" -> "\n\nKişinin oturumu kapanır, gönderilmemiş kayıtları silinir; geçici şifreyle yeniden girer. " +
+                    o.yeniRol == "calisan" -> "\n\nKişinin oturumu kapanır, gönderilmemiş kayıtları silinir; size gösterilecek davetle yeniden girer. " +
                         "Tam iptal için PC'den anahtar yenilenmeli."
                     else -> ""
                 }
@@ -232,8 +246,8 @@ fun KullanicilarEkrani(vm: AnaViewModel, oturum: Oturum, geri: () -> Unit) {
             is KullaniciOnayi.Sil -> {
                 baslik = "Kullanıcı silinsin mi?"
                 metin = "${o.satir.meta?.ad ?: "Eski kayıt"} silinecek.\n\n" +
-                    "Kişinin cihazındaki oturum kapanır. Teknik bilgisi olan biri token'ı saklamış olabilir; " +
-                    "tam iptal için PC'den token yenilenmeli."
+                    (if (o.satir.calisan) "Kişinin telefonundaki hesap kapanır, talepleri silinir. " else "Kişinin cihazındaki oturum kapanır. ") +
+                    "Teknik bilgisi olan biri token'ı saklamış olabilir; tam iptal için PC'den token yenilenmeli."
                 dugme = "Sil"
                 ikon = R.drawable.ik_sil
                 tehlike = true
@@ -327,11 +341,16 @@ private fun KullaniciKarti(
                     when (satir.durum) {
                         KullaniciDurumu.AKTIF -> DurumCipi("Aktif", CipTuru.BASARI, ikon = R.drawable.ik_onay)
                         KullaniciDurumu.ILK_GIRIS_BEKLENIYOR -> DurumCipi(
-                            "İlk giriş bekleniyor · ${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"}",
+                            (if (satir.calisan) "Davet bekliyor · " else "İlk giriş bekleniyor · ") + "${satir.kayit.sonGecerlilik?.let { tarihSaatMetni(it) } ?: "?"}",
                             CipTuru.UYARI,
                             ikon = R.drawable.ik_kum_saati,
                         )
-                        KullaniciDurumu.SURESI_DOLDU -> DurumCipi("Geçici şifrenin süresi doldu", CipTuru.HATA, ikon = R.drawable.ik_uyari)
+                        KullaniciDurumu.SURESI_DOLDU -> DurumCipi(
+                            if (satir.calisan) "Davetin süresi doldu" else "Geçici şifrenin süresi doldu", CipTuru.HATA, ikon = R.drawable.ik_uyari,
+                        )
+                        KullaniciDurumu.DAVET_GEREKLI -> DurumCipi("Davet hazırlanamadı", CipTuru.HATA, ikon = R.drawable.ik_uyari)
+                        KullaniciDurumu.KAPATILIYOR -> DurumCipi("Kapatma yarıda kaldı", CipTuru.HATA, ikon = R.drawable.ik_uyari)
+                        KullaniciDurumu.BILINMIYOR -> DurumCipi("Durum okunamadı", CipTuru.UYARI, ikon = R.drawable.ik_uyari)
                     }
                     if (yerleske != null) KaynakCipi(yerleske.kaynak, m?.rol)
                 }
@@ -340,7 +359,7 @@ private fun KullaniciKarti(
                 IkonButon(R.drawable.ik_menu, "İşlemler", { menu = true }, cerceveli = true, enabled = etkin)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (m != null && !ben) {
-                        MenuOgesi(R.drawable.ik_anahtar, "Şifre sıfırla") {
+                        MenuOgesi(if (satir.calisan) R.drawable.ik_kare_kod else R.drawable.ik_anahtar, if (satir.calisan) "Yeni davet" else "Şifre sıfırla") {
                             menu = false
                             sec(KullaniciOnayi.Sifirla(satir))
                         }
@@ -538,8 +557,13 @@ internal fun KullaniciEkleEkrani(
                 )
             }
             Bant(
-                "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
-                    "kişi ilk girişte kendi şifresini belirler.",
+                if (rol == "calisan") {
+                    "Kullanıcı adı sicil numarasıdır. Ekleyince kişiye özel davet gösterilir; 7 gün geçerlidir, bir kez kullanılır. " +
+                        "Kişi daveti kendi telefonunda açıp şifresini belirler."
+                } else {
+                    "Kullanıcı adı sicil numarasıdır. Geçici şifre ekleme sonrası gösterilir ve 7 gün geçerlidir; " +
+                        "kişi ilk girişte kendi şifresini belirler."
+                },
                 tur = BantTuru.BILGI,
             )
             if (alcak) Row(horizontalArrangement = Arrangement.spacedBy(Olcu.Bosluk2), content = dugmeler)
