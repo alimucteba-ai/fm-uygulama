@@ -210,7 +210,7 @@ class KullaniciYonetimi(
             }
             val geciciSifre = GeciciSifre.uret(m.kullanici)
             val hash = FmKripto.kullaniciHash(m.kullanici)
-            ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: ekle ${m.kullanici}", hash) { dosya ->
+            ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), hash) { dosya ->
                 if (dosya.kullanicilar.any { it.h.equals(hash, ignoreCase = true) && !it.gecici }) {
                     throw IslemHatasi("Kullanıcı bu sırada değişti. Listeyi yenileyip tekrar deneyin.")
                 }
@@ -222,7 +222,7 @@ class KullaniciYonetimi(
         }
         AyarKurallari.yetkiKorumasi(listele().filter { !it.calisan }, satir.kayit.h, o.h, yeniRol)?.let { throw IslemHatasi(it) }
         val sonuc = davetUret(o, m.kullanici, m.ad, m.yerleske, Hesap.FARKETMEZ)
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: sil ${m.kullanici}", satir.kayit.h) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), satir.kayit.h) { dosya ->
             val satirlar = AyarKurallari.kullaniciSatirlari(dosya.kullanicilar, k, OffsetDateTime.now())
             AyarKurallari.yetkiKorumasi(satirlar, satir.kayit.h, o.h, yeniRol)?.let { throw IslemHatasi(it) }
             null
@@ -257,7 +257,7 @@ class KullaniciYonetimi(
         val hash = FmKripto.kullaniciHash(kullanici)
         val k = anahtar(o)
         val geciciSifre = GeciciSifre.uret(kullanici)
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: ekle $kullanici", hash) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), hash) { dosya ->
             if (dosya.kullanicilar.any { it.h.equals(hash, ignoreCase = true) }) {
                 throw IslemHatasi("Bu sicil için kullanıcı zaten var.")
             }
@@ -278,7 +278,7 @@ class KullaniciYonetimi(
         val meta0 = satir.meta ?: throw IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); PC'den sıfırlayın.")
         if (satir.calisan) return@agla davetUret(o, meta0.kullanici, meta0.ad, null, Hesap.VAR)
         val geciciSifre = GeciciSifre.uret(meta0.kullanici)
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: sifre-sifirla ${meta0.kullanici}", satir.kayit.h) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), satir.kayit.h) { dosya ->
             val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(satir.kayit.h, ignoreCase = true) }
                 ?: throw IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).")
             if (!FmKripto.kullaniciHash(meta0.kullanici).equals(mevcut.h, ignoreCase = true)) {
@@ -301,7 +301,7 @@ class KullaniciYonetimi(
         if (satir.calisan || yeniRol == HesapKripto.ROL) return@agla hesapTasi(o, satir, yeniRol)
         val k = anahtar(o)
         val meta0 = satir.meta ?: throw IslemHatasi("Bu kaydın kullanıcı bilgisi yok (eski kayıt); PC'den değiştirin.")
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: rol ${meta0.kullanici}", satir.kayit.h) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), satir.kayit.h) { dosya ->
             val satirlar = AyarKurallari.kullaniciSatirlari(dosya.kullanicilar, k, OffsetDateTime.now())
             AyarKurallari.yetkiKorumasi(satirlar, satir.kayit.h, o.h, yeniRol)?.let { throw IslemHatasi(it) }
             val mevcut = dosya.kullanicilar.first { it.h.equals(satir.kayit.h, ignoreCase = true) }
@@ -326,7 +326,7 @@ class KullaniciYonetimi(
             }
             return@agla
         }
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: yerleske ${meta0.kullanici}", satir.kayit.h) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), satir.kayit.h) { dosya ->
             val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(satir.kayit.h, ignoreCase = true) }
                 ?: throw IslemHatasi("Kullanıcı bulunamadı (başka biri silmiş olabilir).")
             val meta = try {
@@ -344,8 +344,7 @@ class KullaniciYonetimi(
         val o = tazeYonetici()
         val k = anahtar(o)
         if (satir.calisan) return@agla calisanSil(o, satir.kayit.h)
-        val etiket = satir.meta?.kullanici ?: ("h:" + satir.kayit.h.take(8))
-        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: sil $etiket", satir.kayit.h) { dosya ->
+        ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), satir.kayit.h) { dosya ->
             val satirlar = AyarKurallari.kullaniciSatirlari(dosya.kullanicilar, k, OffsetDateTime.now())
             AyarKurallari.yetkiKorumasi(satirlar, satir.kayit.h, o.h, null)?.let { throw IslemHatasi(it) }
             null

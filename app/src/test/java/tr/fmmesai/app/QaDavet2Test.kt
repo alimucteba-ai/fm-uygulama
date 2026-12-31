@@ -411,4 +411,42 @@ class QaDavet2Test {
         assertNull(c.kasa.oku("oturum"))
         ana.shutdown()
     }
+
+    // ================================================================== işlem notları (TASARIM §3.5)
+
+    /** fm-ayar'a yazan her işlem yapılır; notların hepsi aynı sabit metindir. */
+    @Test
+    fun `ayar deposunun islem notlarinda kimlik ve islem turu yok`() = runBlocking {
+        val yeni = "90031"
+        val adi = "DENEME ÜÇ"
+        val y = yonetici()
+        fun satir(calisan: Boolean = false) = runBlocking { y.yonetim.listele().first { it.meta?.kullanici == yeni && it.calisan == calisan } }
+        val once = depo("fm-ayar").commitler.size
+        var yazma = 0
+        suspend fun adim(blok: suspend () -> Unit) {
+            val onceki = depo("fm-ayar").ana
+            blok()
+            assertTrue("${++yazma}. işlem fm-ayar'a yazmadı", depo("fm-ayar").ana != onceki)
+        }
+        adim { y.yonetim.ekle(yeni, adi, "personel", "M2") }
+        val c = Cihaz()
+        adim { c.ilkGiris(yeni) }
+        adim { c.oy.sifreDegistir(sifre, "Baska1234") }
+        adim { y.yonetim.yerleskeAta(satir(), "M7") }
+        adim { y.yonetim.rolDegistir(satir(), "yonetici") }
+        adim { y.yonetim.sifreSifirla(satir()) }
+        adim { y.yonetim.rolDegistir(satir(), "calisan") } // amir kaydı silinir
+        adim { y.yonetim.rolDegistir(satir(calisan = true), "personel") } // yeniden eklenir
+        adim { y.yonetim.sil(satir().copy(meta = null)) } // bilgisi okunamayan kayıt
+        adim { y.yonetim.ekle(yeni, adi, "personel") }
+        adim { y.yonetim.sil(satir()) }
+
+        val notlar = depo("fm-ayar").commitler.values.map { it.mesaj }
+        assertEquals(once + yazma, notlar.size)
+        assertEquals(setOf("dis", "ayar: guncelle"), notlar.toSet()) // "dis": testin kurulumu
+        val hash = FmKripto.kullaniciHash(yeni).take(8)
+        for (n in gh.depolar.values.flatMap { d -> d.commitler.values.map { it.mesaj } }) {
+            assertFalse(n, yeni in n || adi in n || hash in n)
+        }
+    }
 }

@@ -58,11 +58,11 @@ class AyarDeposu(private val github: GitHubIstemci, private val yerel: YerelDepo
      * ref → ağaç → o commit'teki dosya → hesapla (taze veriyle) → blob/ağaç/commit (parents: []) → ref kontrolü → PATCH force.
      * Ref arada değişmişse en çok 3 kez baştan denenir. hesapla null dönerse kayıt silinir.
      * hesapla içindeki doğrulama hataları IslemHatasi olarak fırlatılmalıdır.
+     * İşlem notu sabittir (MESAJ); çağıran metin veremez.
      */
     suspend fun kullaniciGuncelle(
         token: String,
         repo: String,
-        mesaj: String,
         hash: String,
         hesapla: (KullanicilarDosyasi) -> KullaniciKaydi?,
     ) {
@@ -82,7 +82,7 @@ class AyarDeposu(private val github: GitHubIstemci, private val yerel: YerelDepo
             val yeni = withContext(Dispatchers.Default) { hesapla(dosya) }
             val json = AyarKurallari.kullaniciDegistir(metin, hash, yeni)
             try {
-                github.tekCommitYaz(token, repo, sha, agac, mapOf("kullanicilar.json" to json), mesaj)
+                github.tekCommitYaz(token, repo, sha, agac, mapOf("kullanicilar.json" to json), MESAJ)
                 yerel.onbellekYaz("kullanicilar.json", json)
                 return
             } catch (e: CakismaHatasi) {
@@ -104,5 +104,10 @@ class AyarDeposu(private val github: GitHubIstemci, private val yerel: YerelDepo
         } catch (e: Exception) {
             SurumSiniri(0, null)
         }
+    }
+
+    companion object {
+        /** Depo herkese açık: işlem notunda kimlik (kullanıcı adı, ad, hash) ve işlem türü bulunmaz (TASARIM §3.5). */
+        const val MESAJ = "ayar: guncelle"
     }
 }

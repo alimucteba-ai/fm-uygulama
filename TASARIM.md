@@ -76,9 +76,11 @@ Kullanıcıya açıklanan risk: geçici (sicil) şifreli kayıt herkese açık d
 Contents API **kullanılmaz** (geçmiş biriktirir). Git Data API:
 1. `GET /repos/{ayar_repo}/git/ref/heads/main` → mevcut commit sha (iyimser kilit için).
 2. Mevcut `kullanicilar.json` okunur, değişiklik **h** bazında uygulanır (başkasının kaydına dokunulmaz).
-3. Mevcut ağaçtaki **tüm dosyalar korunur** (`surum.json`, `README.md` dahil): değişen dosyalar için `POST git/blobs` → `POST git/trees` (base_tree = mevcut commit'in ağacı, yalnız değişen yollar) → `POST git/commits` (**parents: []**, mesaj `ayar: <işlem> <sicil>`) → `PATCH git/refs/heads/main` `{sha, force:true}`.
+3. Mevcut ağaçtaki **tüm dosyalar korunur** (`surum.json`, `README.md` dahil): değişen dosyalar için `POST git/blobs` → `POST git/trees` (base_tree = mevcut commit'in ağacı, yalnız değişen yollar) → `POST git/commits` (**parents: []**, mesaj her zaman `ayar: guncelle`) → `PATCH git/refs/heads/main` `{sha, force:true}`.
 4. PATCH öncesi ref yeniden okunur; 1. adımdaki sha'dan farklıysa (araya başka yazma girdi) baştan tekrarlanır (en çok 3 kez).
-PC script'i de aynı yöntemi kullanır.
+PC script'i ve web de aynı yöntemi kullanır.
+
+**İşlem notu kuralı:** `fm-ayar` herkese açık olduğundan commit mesajı bütün yazma yollarında (uygulama, web, PC) sabit `ayar: guncelle`'dir. Kullanıcı adı, sicil, ad, bunlardan türetilmiş değer (hash öneki dahil) ve işlem türü yazılmaz. Mesaj çağırandan parametre olarak alınmaz; testler her yazma yolunu denetler.
 
 ### 3.6 PC script'i
 - `ekle <sicil> --rol` → geçici kayıt (şifre sorulmaz). `sifre-sifirla <sicil>` → geçici kayıt. `rol <sicil> <rol>`, `sil <sicil>`, `listele` (meta'dan; yerel kayıt gerekmez).

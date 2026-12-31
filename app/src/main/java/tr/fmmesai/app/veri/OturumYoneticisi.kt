@@ -375,7 +375,7 @@ class OturumYoneticisi(
     private suspend fun amirSifreBelirle(cozum: GirisCozumu, yeniSifre: String): Oturum {
         val repo = cozum.erisim.ayarRepo?.takeIf { it.isNotBlank() } ?: ayar.varsayilanRepo(sahip)
         yaz {
-            ayar.kullaniciGuncelle(cozum.erisim.token, repo, "ayar: sifre-belirle ${cozum.kullanici}", cozum.hash) { dosya ->
+            ayar.kullaniciGuncelle(cozum.erisim.token, repo, cozum.hash) { dosya ->
                 val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(cozum.hash, ignoreCase = true) }
                     ?: throw IslemHatasi("Kullanıcı kaydınız bulunamadı. Yöneticinize başvurun.")
                 if (!mevcut.gecici || mevcut.ct != cozum.kayit.ct) {
@@ -397,7 +397,7 @@ class OturumYoneticisi(
         if (o.calisan) return calisanSifreDegistir(o, eskiSifre, yeniSifre)
         val k = FmKripto.b64Coz(o.k)
         yaz {
-            ayar.kullaniciGuncelle(o.token, ayarRepo(o), "ayar: sifre-degistir ${o.kullanici}", o.h) { dosya ->
+            ayar.kullaniciGuncelle(o.token, ayarRepo(o), o.h) { dosya ->
                 val mevcut = dosya.kullanicilar.firstOrNull { it.h.equals(o.h, ignoreCase = true) }
                     ?: throw IslemHatasi("Kullanıcı kaydınız bulunamadı.")
                 if (mevcut.gecici) throw IslemHatasi("Şifreniz sıfırlanmış. Oturumu kapatıp geçici şifreyle giriş yapın.")
