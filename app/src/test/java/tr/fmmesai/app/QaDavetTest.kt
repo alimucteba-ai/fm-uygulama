@@ -275,6 +275,58 @@ class QaDavetTest {
     }
 
     @Test
+    fun `B10 iki kez gonderilen yazmadan sonra gosterilen davet yayimdan sonra acilir`() = runBlocking {
+        calisanAc()
+        val y = yonetici()
+        val s = calisanSatiri(y)
+        ikiKezGonder { it.startsWith("PUT") && it.endsWith(LISTE) }
+        val g = y.yonetim.sifreSifirla(s)
+        y.kisisel.yayimla()
+        assertTrue(Cihaz().davetle(g).oy.oturum!!.calisan)
+    }
+
+    /** Uygulamanın istemci ayarı (FmApp): havuzdaki bağlantı PUT alındıktan sonra kopunca istek bir kez mi gider? */
+    @Test
+    fun `B11 kopan havuz baglantisinda PUT yalniz bir kez gonderilir`() {
+        val putlar = java.util.concurrent.atomic.AtomicInteger()
+        val sunucu = java.net.ServerSocket(0, 10, java.net.InetAddress.getByName("127.0.0.1"))
+        fun oku(g: java.io.InputStream): String? {
+            val b = StringBuilder()
+            while (!b.endsWith("\r\n\r\n")) { val c = g.read(); if (c < 0) return null; b.append(c.toChar()) }
+            repeat(Regex("(?i)content-length: (\\d+)").find(b)?.groupValues?.get(1)?.toInt() ?: 0) { g.read() }
+            return b.toString()
+        }
+        val is_ = Thread {
+            try {
+                while (true) {
+                    val baglanti = sunucu.accept()
+                    var ilk = true
+                    while (true) {
+                        val r = oku(baglanti.getInputStream()) ?: break
+                        if (r.startsWith("PUT")) {
+                            putlar.incrementAndGet()
+                            if (!ilk) { baglanti.close(); break } // işlendi, yanıtı gitmeden bağlantı koptu
+                        }
+                        ilk = false
+                        baglanti.getOutputStream().apply { write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".toByteArray()); flush() }
+                    }
+                }
+            } catch (e: IOException) {
+            }
+        }.apply { isDaemon = true; start() }
+        val http = OkHttpClient.Builder().connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS).readTimeout(30, java.util.concurrent.TimeUnit.SECONDS).build()
+        val url = "http://127.0.0.1:${sunucu.localPort}/x"
+        http.newCall(Request.Builder().url(url).build()).execute().use { it.body!!.string() }
+        try {
+            http.newCall(Request.Builder().url(url).put(okhttp3.RequestBody.create("text/plain".toMediaType(), "govde")).build()).execute().close()
+        } catch (e: IOException) {
+        }
+        sunucu.close()
+        is_.join(1000)
+        assertEquals(1, putlar.get())
+    }
+
+    @Test
     fun `B02 iki kez gonderilen ilk ekleme davet verir`() = runBlocking {
         val y = yonetici()
         ikiKezGonder { it.startsWith("PUT") && it.endsWith(LISTE) }
@@ -638,7 +690,7 @@ class QaDavetTest {
     /** Birleşik manifest (derlemenin ürettiği). Bulunamazsa düşer. */
     private fun manifest(): String = File("build/intermediates").walk()
         .filter { it.name == "AndroidManifest.xml" && "debug" in it.path && "merged_manifest" in it.path && "ndroidTest" !in it.path }
-        .firstOrNull()?.readText() ?: error("birleşik manifest yok: " + File("build/intermediates").list()?.joinToString())
+        .firstOrNull()?.readText()?.replace(Regex("(?s)<!--.*?-->"), "") ?: error("birleşik manifest yok: " + File("build/intermediates").list()?.joinToString())
 
     @Test
     fun `G14 manifest izinleri ve ozellikleri`() {
