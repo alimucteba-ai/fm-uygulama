@@ -4,6 +4,12 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.Transient
 import java.nio.charset.StandardCharsets
 import java.time.OffsetDateTime
 import javax.crypto.Mac
@@ -32,7 +38,12 @@ data class HesapKaydi(
 )
 
 @Serializable
-data class HesaplarDosyasi(val surum: Int = 1, val hesaplar: List<HesapKaydi> = emptyList())
+data class HesaplarDosyasi(
+    val surum: Int = 1,
+    val hesaplar: List<HesapKaydi> = emptyList(),
+    /** Çözülemeyen kayıtlar: atlanır, yazarken olduğu gibi korunur. */
+    @Transient val okunamayan: List<JsonElement> = emptyList(),
+)
 
 @Serializable
 private data class HesapAnahtari(val kullanici: String, @SerialName("Kp") val kp: String)
@@ -106,10 +117,27 @@ object HesapKripto {
 
     private fun aad(alan: String, h: String) = "fm-hesap|$alan|$h".toByteArray(StandardCharsets.UTF_8)
 
-    fun oku(metin: String): HesaplarDosyasi = json.decodeFromString(HesaplarDosyasi.serializer(), metin)
+    /** Tek bozuk kayıt diğerlerini okunamaz yapmaz. Dosyanın kendisi bozuksa istisna. */
+    fun oku(metin: String): HesaplarDosyasi {
+        val kok = json.parseToJsonElement(metin) as? JsonObject ?: throw IllegalArgumentException("hesaplar.json biçimi geçersiz")
+        val dizi = kok["hesaplar"] as? JsonArray ?: throw IllegalArgumentException("hesaplar.json: hesaplar yok")
+        val iyi = mutableListOf<HesapKaydi>()
+        val bozuk = mutableListOf<JsonElement>()
+        for (e in dizi) {
+            try {
+                iyi += json.decodeFromJsonElement(HesapKaydi.serializer(), e)
+            } catch (ex: Exception) {
+                bozuk += e
+            }
+        }
+        return HesaplarDosyasi((kok["surum"] as? JsonPrimitive)?.intOrNull ?: 1, iyi, bozuk)
+    }
 
-    fun yaz(d: HesaplarDosyasi): String =
-        FmKripto.yazJson.encodeToString(HesaplarDosyasi.serializer(), d.copy(hesaplar = d.hesaplar.sortedBy { it.h })) + "\n"
+    fun yaz(d: HesaplarDosyasi): String {
+        val kok = FmKripto.yazJson.encodeToJsonElement(HesaplarDosyasi.serializer(), d.copy(hesaplar = d.hesaplar.sortedBy { it.h })) as JsonObject
+        val hepsi = JsonArray((kok["hesaplar"] as? JsonArray).orEmpty() + d.okunamayan)
+        return FmKripto.yazJson.encodeToString(JsonElement.serializer(), JsonObject(kok + ("hesaplar" to hepsi))) + "\n"
+    }
 
     fun bul(d: HesaplarDosyasi, h: String): HesapKaydi? = d.hesaplar.firstOrNull { it.h.equals(h, ignoreCase = true) }
 

@@ -118,7 +118,10 @@ fun CalisanNavigasyon(vm: AnaViewModel, oturum: Oturum) {
             }
         }
         composable("hatirlatma") {
-            TalepFormu(null, profil.veri?.sorumlular.orEmpty(), TalepKurallari.bugun(), isleniyor, hata, geri) { t ->
+            TalepFormu(
+                null, profil.veri?.sorumlular.orEmpty(), TalepKurallari.bugun(), isleniyor, hata, geri,
+                listem = yillar.veri.values.flatMap { it.kayitlar },
+            ) { t ->
                 vm.talepGonder(t) { nav.popBackStack("ana", inclusive = false) }
             }
         }
@@ -253,6 +256,7 @@ internal fun TalepFormu(
     isleniyor: Boolean,
     gonderimHatasi: String?,
     geri: () -> Unit,
+    listem: List<KisiselKayit> = emptyList(),
     gonder: (Talep) -> Unit,
 ) {
     var tarihGun by rememberSaveable { mutableStateOf((kayit?.let { LocalDate.parse(it.tarih) } ?: bugun).toEpochDay()) }
@@ -278,7 +282,7 @@ internal fun TalepFormu(
             sorumluAd = sorumlu?.ad,
             olusturma = FmKurallari.simdi(),
         )
-        hata = TalepKurallari.gonderimHatasi(t, kayit, emptyList(), sorumlular, bugun)
+        hata = TalepKurallari.gonderimHatasi(t, kayit, emptyList(), sorumlular, bugun, listem)
         if (hata == null) gonder(t)
     }
 

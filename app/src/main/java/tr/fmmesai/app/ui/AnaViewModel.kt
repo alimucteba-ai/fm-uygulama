@@ -5,15 +5,21 @@ import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -23,12 +29,12 @@ import tr.fmmesai.app.kripto.IlkGiris
 import tr.fmmesai.app.veri.AmirRaporHesabi
 import tr.fmmesai.app.veri.AyarKurallari
 import tr.fmmesai.app.veri.BaslangicSonucu
+import tr.fmmesai.app.veri.FmKurallari
 import tr.fmmesai.app.veri.GeciciGiris
 import tr.fmmesai.app.veri.GelenTalep
+import tr.fmmesai.app.veri.GirisHatasi
 import tr.fmmesai.app.veri.GirisSonucu
 import tr.fmmesai.app.veri.IslemHatasi
-import tr.fmmesai.app.veri.FmKurallari
-import tr.fmmesai.app.veri.GirisHatasi
 import tr.fmmesai.app.veri.KaydetDurumu
 import tr.fmmesai.app.veri.KaydetSonucu
 import tr.fmmesai.app.veri.Kayit
@@ -44,10 +50,6 @@ import tr.fmmesai.app.veri.TelafiVarsayilan
 import tr.fmmesai.app.veri.YerleskeKurallari
 import tr.fmmesai.app.veri.YilDosyasi
 import tr.fmmesai.app.veri.YillikRaporHesabi
-import kotlinx.coroutines.Job
-import java.time.LocalDate
-import java.time.YearMonth
-import java.util.UUID
 
 sealed interface UygulamaDurumu {
     data object Yukleniyor : UygulamaDurumu
@@ -186,6 +188,17 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     private var calisanIs: Job? = null
     private var talepIs: Job? = null
     private var esitlemeIs: Job? = null
+
+    /** Oturuma bağlı okuma ve gönderme işleri; çıkışta hepsi durdurulur ki yanıtları sonraki kullanıcıya kalmasın. */
+    private val oturumIsleri = mutableSetOf<Job>()
+
+    private fun oturumIsi(blok: suspend CoroutineScope.() -> Unit): Job {
+        val isi = viewModelScope.launch(start = CoroutineStart.LAZY, block = blok)
+        oturumIsleri += isi
+        isi.invokeOnCompletion { oturumIsleri -= isi }
+        isi.start()
+        return isi
+    }
     private var esitlemeTekrar = false
     private var sonTazeleme = 0L
 
@@ -377,13 +390,13 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cikis() {
+        oturumIsleri.toList().forEach { it.cancel() }
         oy.tamCikis()
         depo.yenidenYukle()
         _personel.value = Yukleme(emptyList())
         _kayitlarim.value = Yukleme(emptyList())
         _rapor.value = Yukleme(emptyList())
         _yillik.value = Yukleme(emptyList())
-        listOf(amirIs, calisanIs, talepIs, esitlemeIs).forEach { it?.cancel() }
         kap.kisisel.sifirla()
         _benimProfil.value = Yukleme(null)
         _benimYillar.value = Yukleme(emptyMap())
@@ -441,9 +454,10 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun personelYenile() {
         if (oturum?.calisan != false) return
-        viewModelScope.launch {
+        oturumIsi {
             _personel.value = _personel.value.copy(yukleniyor = true, hata = null)
             val v = depo.personelGetir()
+            ensureActive()
             _personel.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
             yerleskeHesapla()
         }
@@ -451,12 +465,12 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun telafiYenile() {
         if (oturum == null) return
-        viewModelScope.launch { _telafi.value = depo.telafiTurleriGetir() }
+        oturumIsi { _telafi.value = depo.telafiTurleriGetir() }
     }
 
     fun kuyruguGonder(sessiz: Boolean = false) {
         if (oturum?.calisan != false || _gonderiliyor.value) return
-        viewModelScope.launch {
+        oturumIsi {
             _gonderiliyor.value = true
             try {
                 val r = depo.kuyruguGonder()
@@ -467,6 +481,8 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
                     r.kalan > 0 && !sessiz -> mesaj("Gönderilemedi: ${r.hata ?: "bilinmeyen hata"}")
                     r.kalan == 0 && !sessiz -> mesaj("Bekleyen kayıt yok")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 if (!sessiz) mesaj("Gönderilemedi: ${e.message}")
             } finally {
@@ -613,7 +629,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _kayitIslemi.value = KayitIslemi.Isleniyor
             val cakisanlar = try {
-                depo.cakismaKontrolu(kayit)
+                depo.cakismaKontrolu(kayit, tumGirenler = f.talep != null)
             } catch (e: Exception) {
                 emptyList()
             }
@@ -637,10 +653,22 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun yaz(kayit: Kayit, islem: String, talep: GelenTalep?) {
         _kayitIslemi.value = KayitIslemi.Isleniyor
         try {
-            val s = depo.kaydet(kayit, islem)
-            // Kayıt depoya ulaşmadan talep kabul edilmez; çevrimdışıysa karar cihazda bekler.
+            // Kayıt depoya ulaşmadan talep kabul edilmez; karar kaydetmeden önce cihaza yazılır ve kayıt gidene kadar bekler.
             talep?.let { t ->
-                withContext(Dispatchers.IO) { kap.kisisel.kabulBeklet(t, kayit) }
+                withContext(Dispatchers.IO) {
+                    if (kap.kisisel.acikMi(t) == false) {
+                        throw IslemHatasi("Talep bu sırada geri çekilmiş veya sonuçlanmış. Kayıt değiştirilmedi; talepleri yenileyin.")
+                    }
+                    kap.kisisel.kabulBeklet(t, kayit)
+                }
+            }
+            val s = try {
+                depo.kaydet(kayit, islem)
+            } catch (e: IslemHatasi) {
+                talep?.let { kap.kisisel.kabulVazgec(it) } // yetki yok: kayıt sıraya da alınmadı
+                throw e
+            }
+            talep?.let { t ->
                 _talepler.value = _talepler.value.let { y ->
                     y.copy(veri = y.veri.map { if (it.yol == t.yol && it.talep == t.talep) it.copy(kabulBekliyor = true) else it })
                 }
@@ -678,10 +706,11 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     fun kayitlarimYukle(ay: YearMonth = _kayitlarimAy.value) {
         val o = oturum ?: return
         _kayitlarimAy.value = ay
-        viewModelScope.launch {
+        oturumIsi {
             _kayitlarim.value = _kayitlarim.value.copy(yukleniyor = true, hata = null)
             val v = depo.kullaniciAyKayitlari(ay.toString(), o.kullanici)
-            if (_kayitlarimAy.value != ay) return@launch
+            ensureActive()
+            if (_kayitlarimAy.value != ay) return@oturumIsi
             val liste = v.deger.filter { !it.silindi }
                 .sortedWith(compareByDescending<Kayit> { it.tarih }.thenByDescending { it.baslangic })
             _kayitlarim.value = Yukleme(liste, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
@@ -692,10 +721,11 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         val o = oturum ?: return
         if (!o.yonetici) return
         _raporAy.value = ay
-        viewModelScope.launch {
+        oturumIsi {
             _rapor.value = _rapor.value.copy(yukleniyor = true, hata = null)
             val v = depo.ayTumKayitlari(ay.toString())
-            if (_raporAy.value != ay) return@launch
+            ensureActive()
+            if (_raporAy.value != ay) return@oturumIsi
             _rapor.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
         }
     }
@@ -707,11 +737,12 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         val yilDegisti = yil != _yillikYil.value
         _yillikYil.value = yil
         yillikIs?.cancel()
-        yillikIs = viewModelScope.launch {
+        yillikIs = oturumIsi {
             _yillik.value = if (yilDegisti) Yukleme(emptyList(), yukleniyor = true) else _yillik.value.copy(yukleniyor = true, hata = null)
             _yillikIlerleme.value = 0 to 12
             val v = depo.yilKayitlari(yil) { a, t -> _yillikIlerleme.value = a to t }
-            if (_yillikYil.value != yil) return@launch
+            ensureActive()
+            if (_yillikYil.value != yil) return@oturumIsi
             _yillik.value = Yukleme(v.deger, yukleniyor = false, hata = v.hata, cevrimdisi = v.cevrimdisi)
             _yillikIlerleme.value = null
         }
@@ -735,7 +766,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun amirYukle(hedef: MutableStateFlow<Yukleme<AmirRaporHesabi.Ozet?>>, donemDegisti: Boolean, donem: AmirRaporHesabi.Donem) {
         amirIs?.cancel()
-        amirIs = viewModelScope.launch {
+        amirIs = oturumIsi {
             hedef.value = if (donemDegisti) Yukleme(null, yukleniyor = true) else hedef.value.copy(yukleniyor = true, hata = null)
             _yillikIlerleme.value = if (donem.ay == null) 0 to 12 else null
             val v = depo.amirRaporu(donem) { a, t -> if (isActive) _yillikIlerleme.value = a to t }
@@ -761,10 +792,13 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun kullanicilarYukle() {
         if (oturum?.yonetici != true) return
-        viewModelScope.launch {
+        oturumIsi {
             _kullanicilar.value = _kullanicilar.value.copy(yukleniyor = true, hata = null)
             _kullanicilar.value = try {
-                Yukleme(yonetim.listele())
+                val liste = yonetim.listele()
+                Yukleme(liste, hata = yonetim.personelUyarisi)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _kullanicilar.value.copy(yukleniyor = false, hata = e.message ?: "Liste alınamadı")
             }
@@ -836,7 +870,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
             esitlemeTekrar = true
             return
         }
-        esitlemeIs = viewModelScope.launch {
+        esitlemeIs = oturumIsi {
             do {
                 esitlemeTekrar = false
                 try {
@@ -861,7 +895,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
         val o = oturum ?: return
         if (o.calisan || o.kisisel == null) return
         talepIs?.cancel()
-        talepIs = viewModelScope.launch {
+        talepIs = oturumIsi {
             _talepler.value = _talepler.value.copy(yukleniyor = true, hata = null)
             _talepler.value = try {
                 Yukleme(withContext(Dispatchers.IO) { kap.kisisel.talepler() })
@@ -929,7 +963,7 @@ class AnaViewModel(app: Application) : AndroidViewModel(app) {
     fun calisanYenile() {
         if (oturum?.calisan != true) return
         calisanIs?.cancel()
-        calisanIs = viewModelScope.launch {
+        calisanIs = oturumIsi {
             _benimYillar.value = _benimYillar.value.copy(yukleniyor = true, hata = null)
             _taleplerim.value = _taleplerim.value.copy(yukleniyor = true, hata = null)
             try {

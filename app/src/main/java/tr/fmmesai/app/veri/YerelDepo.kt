@@ -106,7 +106,17 @@ class YerelDepo(context: Context) {
         get() = surumPrefs.getLong("erteleme_zamani", 0L)
         set(v) = surumPrefs.edit().putLong("erteleme_zamani", v).apply()
 
+    /**
+     * Ağ yanıtını yalnız onu isteyen oturum hâlâ açıksa yazar. hepsiniSil ile aynı kilidi kullanır: çıkıştan sonra gelen
+     * yanıt, telefonu sonra kullanan kişiye veri bırakamaz (TASARIM §12.1).
+     */
+    @Synchronized
+    fun oturumAciksa(acik: () -> Boolean, yaz: () -> Unit) {
+        if (acik()) yaz()
+    }
+
     /** Kullanıcıya ait tüm yerel veriyi siler (önbellek, kuyruk, ayarlar). */
+    @Synchronized
     fun hepsiniSil() {
         kokDizin.deleteRecursively()
         prefs.edit().clear().apply()

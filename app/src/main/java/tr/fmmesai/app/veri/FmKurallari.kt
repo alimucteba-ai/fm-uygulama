@@ -150,6 +150,17 @@ object FmKurallari {
 
     // ---------------------------------------------------------------- dosya birleştirme
 
+    /** Dosyanın tamamı okunabiliyorsa kayıtlar; bozuk dosyada veya tek bozuk kayıtta null (eksik liste yayımlanmasın). */
+    fun kayitlariOkuKati(icerik: String): List<Kayit>? {
+        val dizi = try {
+            (fmJson.parseToJsonElement(icerik) as? JsonObject)?.get("kayitlar") as? JsonArray
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        val ayri = dizi.map { e -> (e as? JsonObject)?.get("id").let { metin(it) } }.distinct().size
+        return kayitlariOku(icerik).takeIf { it.size == ayri }
+    }
+
     /** Kayıt dosyasındaki kayıtları okur; bozuk tek kayıtlar atlanır. */
     fun kayitlariOku(metin: String?): List<Kayit> {
         if (metin.isNullOrBlank()) return emptyList()

@@ -115,6 +115,10 @@ class OturumYoneticisi(
             hesaplar.acikOku(hesaplar.varsayilanRepo(sahip), api)
         } catch (e: IOException) {
             throw GirisHatasi("İnternet bağlantısı yok. Giriş için internet gerekli.")
+        } catch (e: HttpHatasi) {
+            throw GirisHatasi("Personel hesap listesi indirilemedi (${e.kod}). Biraz sonra yeniden deneyin.")
+        } catch (e: IslemHatasi) {
+            throw GirisHatasi("${e.message} Yöneticinize başvurun.")
         } ?: return null
         val kayit = HesapKripto.bul(d, HesapKripto.hesapHash(biber, ad)) ?: return null
         return withContext(Dispatchers.Default) { HesapKripto.coz(kayit, sifre, biber, OffsetDateTime.now()) }
@@ -123,7 +127,7 @@ class OturumYoneticisi(
     /** Cihazda başka bir kullanıcının veya aynı kişinin başka yetkisinin verisi varsa silinir. */
     private fun yerelSahibi(kimlik: String) {
         val onceki = yerel.sonKullanici
-        if (onceki != null && onceki != kimlik) yerel.hepsiniSil()
+        if (onceki != kimlik) yerel.hepsiniSil()
         yerel.sonKullanici = kimlik
     }
 
@@ -330,7 +334,7 @@ class OturumYoneticisi(
         } catch (e: IOException) {
             throw IslemHatasi("İnternet bağlantısı yok. Şifre işlemi için internet gerekli.")
         } catch (e: HttpHatasi) {
-            throw IslemHatasi("Ayar deposuna yazılamadı: ${e.message}")
+            throw IslemHatasi("Şifre kaydedilemedi: ${e.message}")
         }
     }
 
@@ -419,9 +423,9 @@ class OturumYoneticisi(
 
     /** Oturumu kapatır ve cihazdaki tüm verileri siler. */
     fun tamCikis() {
+        oturum = null // önce: süren isteklerin yanıtı artık yazılmaz
         kasa.hepsiniSil()
         yerel.hepsiniSil()
-        oturum = null
     }
 
     private companion object {

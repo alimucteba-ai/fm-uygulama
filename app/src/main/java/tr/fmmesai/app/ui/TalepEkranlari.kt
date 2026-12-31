@@ -46,7 +46,7 @@ import tr.fmmesai.app.veri.Talep
 import tr.fmmesai.app.veri.TalepKurallari
 
 internal fun saatAraligi(baslangic: String, bitis: String): String =
-    "$baslangic–$bitis" + if (FmKurallari.ertesiGun(baslangic, bitis)) " (+1)" else ""
+    "$baslangic–$bitis" + if (runCatching { FmKurallari.ertesiGun(baslangic, bitis) }.getOrDefault(false)) " (+1)" else ""
 
 /** Talep kartı: tür, durum, saatler, açıklama ve karar. Personel ve amir ekranında aynıdır (TASARIM §12.6). */
 @OptIn(ExperimentalLayoutApi::class)

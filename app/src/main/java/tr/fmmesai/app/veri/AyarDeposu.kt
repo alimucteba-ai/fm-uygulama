@@ -12,7 +12,10 @@ import tr.fmmesai.app.kripto.KullanicilarDosyasi
 import java.io.IOException
 
 /** Kullanıcıya gösterilecek işlem hatası (Türkçe mesaj). */
-class IslemHatasi(mesaj: String) : Exception(mesaj)
+open class IslemHatasi(mesaj: String) : Exception(mesaj)
+
+/** Talep bu sırada kapanmış: yeniden denemek sonucu değiştirmez. */
+class TalepKapandi(mesaj: String) : IslemHatasi(mesaj)
 
 /** surum.json (fm-ayar): zorunlu alt sınır. */
 data class SurumSiniri(val enAz: Int, val not: String?)

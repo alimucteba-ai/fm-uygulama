@@ -94,7 +94,7 @@ object AyarKurallari {
         val yonetici: Boolean get() = !calisan && meta?.rol == "yonetici"
     }
 
-    fun calisanSatirlari(kayitlar: List<HesapKaydi>, k: ByteArray, simdi: OffsetDateTime): List<KullaniciSatiri> = kayitlar.map { h ->
+    fun calisanSatirlari(kayitlar: List<HesapKaydi>, k: ByteArray, simdi: OffsetDateTime): List<KullaniciSatiri> = kayitlar.distinctBy { it.h.lowercase() }.map { h ->
         val kayit = KullaniciKaydi(h = h.h, salt = h.salt, iter = h.iter, iv = h.iv, ct = h.ct, gecici = h.gecici, sonGecerlilik = h.sonGecerlilik)
         val meta = HesapKripto.metaCoz(h, k)?.let { KullaniciMeta(it.kullanici, it.ad, HesapKripto.ROL, it.yerleske) }
         KullaniciSatiri(kayit, meta, kullaniciDurumu(kayit, simdi), calisan = true)

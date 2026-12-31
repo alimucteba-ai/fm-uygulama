@@ -78,10 +78,22 @@ object KisiselKurallari {
 
     fun klasor(pid: String) = "k/$pid/"
     fun talepKlasoru(pid: String) = "t/$pid/"
+
+    /** Silme işareti: hesap silinmeden önce yazılır; yarıda kalan temizliği sonraki eşitleme tamamlar (§12.8). */
+    fun silmeIsareti(pid: String) = "s/$pid"
+
+    fun kisininDosyasiMi(yol: String, pid: String) =
+        yol.startsWith(klasor(pid)) || yol.startsWith(talepKlasoru(pid)) || yol == silmeIsareti(pid)
+
+    /** İşaretli ve hesabı artık olmayan kişilerin dosyaları. İşaretsiz klasöre dokunulmaz (hesap listesi bozulmuş olabilir). */
+    fun temizlenecekler(yollar: Collection<String>, hesapliPidler: Set<String>): List<String> {
+        val silinen = yollar.filter { it.startsWith("s/") }.map { it.removePrefix("s/") }.filter { it.isNotEmpty() && it !in hesapliPidler }
+        return if (silinen.isEmpty()) emptyList() else yollar.filter { y -> silinen.any { kisininDosyasiMi(y, it) } }
+    }
     fun profilYolu(pid: String) = "k/$pid/profil.json"
     fun yilYolu(pid: String, yil: Int) = "k/$pid/$yil.json"
 
-    private fun zaman(s: String): Long = try {
+    internal fun zaman(s: String): Long = try {
         OffsetDateTime.parse(s).toEpochSecond()
     } catch (e: Exception) {
         Long.MIN_VALUE
@@ -168,6 +180,7 @@ object KisiselKurallari {
 
     fun talepOku(kp: ByteArray, yol: String, zarf: String): TalepDosyasi? =
         ac(kp, yol, zarf) { HesapKripto.json.decodeFromString(TalepDosyasi.serializer(), it) }
+            ?.let { d -> d.copy(talepler = d.talepler.filter { TalepKurallari.gecerli(it, yol) }.distinctBy { it.olusturma }) }
 
     fun talepZarfla(kp: ByteArray, yol: String, d: TalepDosyasi): String =
         HesapKripto.zarfla(kp, yol, HesapKripto.json.encodeToString(TalepDosyasi.serializer(), d))
@@ -221,8 +234,34 @@ object TalepKurallari {
         "Başlangıç ve bitiş saatini seçin."
     }
 
-    /** Yeni talebin engeli; yoksa null. kayit: düzeltmede kişinin güncel kaydı. digerleri: kişinin o aydaki talepleri. */
-    fun gonderimHatasi(t: Talep, kayit: KisiselKayit?, digerleri: List<Talep>, sorumlular: List<Sorumlu>, bugun: LocalDate): String? {
+    /** Dosyayı personelin telefonu yazar; elle bozulmuş bir talep amirin ekranını etkilemesin diye atlanır. */
+    fun gecerli(t: Talep, yol: String): Boolean = try {
+        LocalDate.parse(t.tarih)
+        OffsetDateTime.parse(t.olusturma)
+        t.kararZamani?.let { OffsetDateTime.parse(it) }
+        listOfNotNull(t.eskiBaslangic, t.eskiBitis).forEach { FmKurallari.saatDk(it) }
+        saatHatasi(t.baslangic, t.bitis) == null && (t.tur == HATIRLATMA || t.duzeltme && t.kayitId != null) &&
+            t.durum in setOf(ACIK, GERI, KABUL, RET) && yol.endsWith("/${FmKurallari.ay(t.tarih)}/${t.id}.json")
+    } catch (e: Exception) {
+        false
+    }
+
+    private fun kayitAraligi(k: KisiselKayit): LongRange {
+        val bas = LocalDate.parse(k.tarih).toEpochDay() * 1440 + FmKurallari.saatDk(k.baslangic)
+        return bas until bas + k.sureDk
+    }
+
+    private fun kesisir(a: LongRange, b: LongRange) = a.first <= b.last && b.first <= a.last
+
+    /** Yeni talebin engeli; yoksa null. kayit: düzeltmede kişinin güncel kaydı. digerleri: kişinin o aydaki talepleri. listem: kişinin listesindeki kayıtlar. */
+    fun gonderimHatasi(
+        t: Talep,
+        kayit: KisiselKayit?,
+        digerleri: List<Talep>,
+        sorumlular: List<Sorumlu>,
+        bugun: LocalDate,
+        listem: List<KisiselKayit> = emptyList(),
+    ): String? {
         ayHatasi(t.tarih, bugun)?.let { return it }
         saatHatasi(t.baslangic, t.bitis)?.let { return it }
         if (t.aciklama.isBlank()) return "Açıklama yazın."
@@ -234,7 +273,10 @@ object TalepKurallari {
         } else {
             if (sorumlular.none { it.id == t.sorumluId }) return "Hatırlatma gönderilecek kişiyi seçin."
             val a = aralik(t)
-            if (aciklar.any { !it.duzeltme && it.id != t.id && aralik(it).let { b -> a.first <= b.last && b.first <= a.last } }) {
+            listem.firstOrNull { kesisir(a, kayitAraligi(it)) }?.let {
+                return "Bu saatlerde listenizde kayıt var (${it.baslangic}–${it.bitis}). Saati yanlışsa o kayıttan düzeltme isteyin."
+            }
+            if (aciklar.any { !it.duzeltme && it.id != t.id && kesisir(a, aralik(it)) }) {
                 return "Bu gün ve saatler için açık bir hatırlatmanız var."
             }
         }
@@ -248,10 +290,14 @@ object TalepKurallari {
         return eski.copy(talepler = eski.talepler + t)
     }
 
-    /** Açık talebi kapatır (geri / kabul / ret). Açık talep yoksa veya başka bir talepse IslemHatasi. */
+    /**
+     * Açık talebi kapatır (geri / kabul / ret). Açık talep yoksa veya başka bir talepse TalepKapandi.
+     * Aynı kararı aynı kişi zaten yazmışsa (yanıtı kaybolmuş istek) değişmeden döner.
+     */
     fun kapat(d: TalepDosyasi?, olusturma: String, durum: String, veren: String?, gerekce: String?, simdi: String): TalepDosyasi {
+        if (d != null && d.talepler.any { it.olusturma == olusturma && it.durum == durum && it.kararVeren == veren }) return d
         val sira = d?.talepler?.indexOfFirst { it.acik && it.olusturma == olusturma } ?: -1
-        if (d == null || sira < 0) throw IslemHatasi("Talep bu sırada kapanmış veya geri çekilmiş.")
+        if (d == null || sira < 0) throw TalepKapandi("Talep bu sırada kapanmış veya geri çekilmiş.")
         if (durum == RET && gerekce.isNullOrBlank()) throw IslemHatasi("Ret gerekçesi yazın.")
         val yeni = d.talepler[sira].copy(durum = durum, kararZamani = simdi, kararVeren = veren, gerekce = gerekce?.trim()?.ifEmpty { null })
         return d.copy(talepler = d.talepler.toMutableList().also { it[sira] = yeni })

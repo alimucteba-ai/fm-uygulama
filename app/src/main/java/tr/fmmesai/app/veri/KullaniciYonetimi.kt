@@ -7,7 +7,9 @@ import tr.fmmesai.app.kripto.GeciciSifre
 import tr.fmmesai.app.kripto.HesapKaydi
 import tr.fmmesai.app.kripto.HesapKripto
 import tr.fmmesai.app.kripto.HesapMeta
+import tr.fmmesai.app.kripto.HesaplarDosyasi
 import tr.fmmesai.app.kripto.KisiselErisim
+import tr.fmmesai.app.kripto.KullaniciKaydi
 import tr.fmmesai.app.kripto.KullaniciMeta
 import tr.fmmesai.app.veri.AyarKurallari.KullaniciSatiri
 import java.io.IOException
@@ -44,6 +46,10 @@ class KullaniciYonetimi(
         throw IslemHatasi("Ayar deposuna erişilemedi: ${e.message}")
     }
 
+    /** Personel hesapları okunamadıysa son listelemenin uyarısı; amir/yönetici satırları yine gösterilir (§12.9). */
+    var personelUyarisi: String? = null
+        private set
+
     suspend fun listele(): List<KullaniciSatiri> = agla {
         val o = yonetici()
         val metin = ayar.tazeOku(oy.ayarRepo(o), "kullanicilar.json", o.token)
@@ -53,7 +59,21 @@ class KullaniciYonetimi(
         } catch (e: Exception) {
             throw IslemHatasi("Kullanıcı listesi okunamadı.")
         }
-        val personelHesaplari = o.kisisel?.let { hesaplar.oku(it.hesapRepo, it.token).hesaplar }.orEmpty()
+        var uyari: String? = null
+        val personelHesaplari = o.kisisel?.let {
+            try {
+                val d = hesaplar.oku(it.hesapRepo, it.token)
+                if (d.okunamayan.isNotEmpty()) uyari = "${d.okunamayan.size} personel hesabı okunamadı; PC'den onarılmalı."
+                d.hesaplar
+            } catch (e: IslemHatasi) {
+                uyari = "Personel hesapları gösterilemiyor: ${e.message} PC'den onarılmalı."
+                emptyList()
+            } catch (e: HttpHatasi) {
+                uyari = "Personel hesapları gösterilemiyor: ${e.message}"
+                emptyList()
+            }
+        }.orEmpty()
+        personelUyarisi = uyari
         withContext(Dispatchers.Default) {
             val simdi = OffsetDateTime.now()
             AyarKurallari.satirSirasi(
@@ -68,10 +88,10 @@ class KullaniciYonetimi(
     private fun kisiselErisim(o: Oturum): KisiselErisim = o.kisisel
         ?: throw IslemHatasi("Kişisel depo kurulmadı. \"Personel (yalnız kendini görür)\" hesabı için önce PC'den kurulum yapılmalı.")
 
-    private suspend fun amirKaydiVar(o: Oturum, kullanici: String): Boolean {
+    private suspend fun amirKaydi(o: Oturum, kullanici: String): KullaniciKaydi? {
         val metin = ayar.tazeOku(oy.ayarRepo(o), "kullanicilar.json", o.token) ?: throw IslemHatasi("Kullanıcı listesi bulunamadı.")
         val h = FmKripto.kullaniciHash(kullanici)
-        return FmKripto.kullanicilarOku(metin).kullanicilar.any { it.h.equals(h, ignoreCase = true) }
+        return FmKripto.kullanicilarOku(metin).kullanicilar.firstOrNull { it.h.equals(h, ignoreCase = true) }
     }
 
     /** varsaKalsin: yarıda kalmış rol değişiminde önceden açılmış hesap korunur. */
@@ -98,23 +118,37 @@ class KullaniciYonetimi(
 
     private suspend fun calisanSil(o: Oturum, h: String) {
         val e = kisiselErisim(o)
-        var pid: String? = null
-        hesaplar.guncelle(e.token, e.hesapRepo, "hesap: sil", h) { mevcut ->
-            pid = mevcut?.let { HesapKripto.metaCoz(it, anahtar(o)) }?.pid
-            null
+        // Önce işaret, sonra hesap, sonra dosyalar: nerede kesilirse kesilsin ya yeniden denenir ya da eşitleme tamamlar.
+        val pid = HesapKripto.bul(hesaplar.oku(e.hesapRepo, e.token), h)?.let { HesapKripto.metaCoz(it, anahtar(o)) }?.pid
+        pid?.let { kisisel.silmeIsaretle(it) }
+        hesaplar.guncelle(e.token, e.hesapRepo, "hesap: sil", h) { null }
+        try {
+            pid?.let { kisisel.dosyalariSil(it) }
+        } catch (ex: IOException) {
+            // hesap kapandı; dosyaları sonraki eşitleme siler
+        } catch (ex: HttpHatasi) {
+            // aynı
         }
-        pid?.let { kisisel.dosyalariSil(it) }
     }
 
     /** Yetki değişimi iki hesap dosyası arasında: önce yeni hesap açılır, sonra eskisi silinir (§12.8). */
-    private suspend fun hesapTasi(o: Oturum, satir: KullaniciSatiri, yeniRol: String): GeciciGiris {
+    private suspend fun hesapTasi(o: Oturum, satir: KullaniciSatiri, yeniRol: String): GeciciGiris? {
         kisiselErisim(o)
         biberGerekli()
         val m = satir.meta ?: throw IslemHatasi("Bu kaydın kullanıcı bilgisi yok; PC'den değiştirin.")
         val k = anahtar(o)
         if (satir.calisan) {
+            // Yarıda kalmış değişim: ilk girişi yapılmış amir/yönetici kaydı ezilmez (yetki düşmesin), yalnız personel hesabı kapanır.
+            if (amirKaydi(o, m.kullanici)?.gecici == false) {
+                calisanSil(o, satir.kayit.h)
+                return null
+            }
             val geciciSifre = GeciciSifre.uret(m.kullanici)
-            ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: ekle ${m.kullanici}", FmKripto.kullaniciHash(m.kullanici)) {
+            val hash = FmKripto.kullaniciHash(m.kullanici)
+            ayar.kullaniciGuncelle(o.token, oy.ayarRepo(o), "ayar: ekle ${m.kullanici}", hash) { dosya ->
+                if (dosya.kullanicilar.any { it.h.equals(hash, ignoreCase = true) && !it.gecici }) {
+                    throw IslemHatasi("Kullanıcı bu sırada değişti. Listeyi yenileyip tekrar deneyin.")
+                }
                 val meta = KullaniciMeta(m.kullanici, m.ad, yeniRol, YerleskeKurallari.normal(m.yerleske))
                 FmKripto.geciciKayit(m.kullanici, geciciSifre, k, meta, oy.biber, OffsetDateTime.now())
             }
@@ -144,11 +178,16 @@ class KullaniciYonetimi(
         if (ad.isBlank()) throw IslemHatasi("Ad soyad gerekli.")
         if (rol == HesapKripto.ROL) {
             kisiselErisim(o)
-            if (amirKaydiVar(o, kullanici)) throw IslemHatasi("Bu sicil için kullanıcı zaten var; listeden yetkisini değiştirin.")
+            if (amirKaydi(o, kullanici) != null) throw IslemHatasi("Bu sicil için kullanıcı zaten var; listeden yetkisini değiştirin.")
             return@agla calisanEkle(o, kullanici, ad, yerleske, varsaKalsin = false)
         }
         o.kisisel?.let { e ->
-            if (HesapKripto.bul(hesaplar.oku(e.hesapRepo, e.token), HesapKripto.hesapHash(oy.biber, kullanici)) != null) {
+            val d = try {
+                hesaplar.oku(e.hesapRepo, e.token)
+            } catch (ex: IslemHatasi) {
+                HesaplarDosyasi() // personel listesi bozuksa amir eklemek engellenmez (§12.9)
+            }
+            if (HesapKripto.bul(d, HesapKripto.hesapHash(oy.biber, kullanici)) != null) {
                 throw IslemHatasi("Bu sicil için personel hesabı var; listeden yetkisini değiştirin.")
             }
         }

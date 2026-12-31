@@ -50,6 +50,10 @@ class KayitDeposu(
         return o
     }
 
+    /** Yalnız isteği başlatan oturum hâlâ açıksa cihaza yazar. */
+    private fun sakla(o: Oturum, yaz: () -> Unit) =
+        yerel.oturumAciksa({ oturumSaglayici()?.let { it.kullanici == o.kullanici && it.calisan == o.calisan } == true }, yaz)
+
     /** Kullanıcının yerleşkesi: meta + cihazdaki son personel listesi (TASARIM §9.2). */
     fun yerleskeBilgisi(o: Oturum = oturum()): YerleskeKurallari.Bilgi =
         YerleskeKurallari.kullaniciYerleskesi(o.metaYerleske, o.kullanici, onbellektenPersonelListesi())
@@ -81,7 +85,7 @@ class KayitDeposu(
             val d = github.dosyaOku(o.token, o.veriRepo, "personel.json")
                 ?: return Veri(onbellektenPersonel() ?: emptyList(), hata = "Personel listesi (personel.json) veri deposunda yok.")
             val liste = fmJson.decodeFromString(PersonelDosyasi.serializer(), d.icerik).personel
-            yerel.onbellekYaz("personel.json", d.icerik)
+            sakla(o) { yerel.onbellekYaz("personel.json", d.icerik) }
             Veri(liste)
         } catch (e: Exception) {
             val onbellek = onbellektenPersonel()
@@ -106,7 +110,7 @@ class KayitDeposu(
             if (d != null) {
                 val t = fmJson.decodeFromString(TelafiTurleri.serializer(), d.icerik)
                 if (t.tum.isNotEmpty() || t.sik.isNotEmpty()) {
-                    yerel.onbellekYaz("telafi-turleri.json", d.icerik)
+                    sakla(o) { yerel.onbellekYaz("telafi-turleri.json", d.icerik) }
                     return t
                 }
             }
@@ -136,7 +140,7 @@ class KayitDeposu(
         val bekleyen = kuyruktakiler { it.giren == kullanici && FmKurallari.ay(it.tarih) == ay }
         return try {
             val d = github.dosyaOku(o.token, o.veriRepo, FmKurallari.kayitYolu(ay, kullanici))
-            if (d != null) yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik)
+            if (d != null) sakla(o) { yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik) }
             Veri(FmKurallari.bindir(FmKurallari.kayitlariOku(d?.icerik), bekleyen))
         } catch (e: Exception) {
             val onbellek = FmKurallari.kayitlariOku(yerel.onbellekOku(onbellekAdi(ay, kullanici)))
@@ -162,7 +166,7 @@ class KayitDeposu(
             for ((yol, d) in dosyalar) {
                 if (d == null) continue
                 val kullanici = yol.substringAfterLast('/').removeSuffix(".json")
-                yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik)
+                sakla(o) { yerel.onbellekYaz(onbellekAdi(ay, kullanici), d.icerik) }
                 tum += FmKurallari.kayitlariOku(d.icerik)
             }
             Veri(FmKurallari.bindir(tum, bekleyen))
@@ -194,7 +198,7 @@ class KayitDeposu(
             for (ay in 1..12) {
                 val onEk = String.format(java.util.Locale.ROOT, "kayitlar/%04d-%02d/", yil, ay)
                 for (d in buYil.filter { it.yol.startsWith(onEk) }) {
-                    val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { yerel.blobYaz(d.sha, it) }
+                    val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { sakla(o) { yerel.blobYaz(d.sha, it) } }
                     tum += FmKurallari.kayitlariOku(icerik)
                 }
                 ilerleme(ay, 12)
@@ -245,8 +249,9 @@ class KayitDeposu(
         val kayitlar = agac
             .filter { d -> KAYIT_YOLU.matches(d.yol) && yillar.any { d.yol.startsWith("kayitlar/$it-") } }
             .flatMap { d ->
-                val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { yerel.blobYaz(d.sha, it) }
-                FmKurallari.kayitlariOku(icerik)
+                val icerik = yerel.blobOku(d.sha) ?: github.blobOku(o.token, o.veriRepo, d.sha).also { sakla(o) { yerel.blobYaz(d.sha, it) } }
+                FmKurallari.kayitlariOkuKati(icerik)
+                    ?: throw IslemHatasi("Bir kayıt dosyası (${d.yol.split('/')[1]}) okunamadı; personel ekranları güncellenmedi.")
             }
         return personel to kayitlar
     }
@@ -258,28 +263,31 @@ class KayitDeposu(
             .flatMap { FmKurallari.kayitlariOku(github.dosyaOku(o.token, o.veriRepo, it)?.icerik) }
     }
 
-    /** Çakışma kontrolü için karşılaştırma kümesi: yönetici tüm dosyalar, personel kendi dosyası. */
-    suspend fun cakismaKontrolu(yeni: Kayit): List<Kayit> {
+    /**
+     * Çakışma kontrolü için karşılaştırma kümesi: yönetici tüm dosyalar, amir kendi dosyası. Personel talebinden açılan
+     * kayıtta (tumGirenler) amir için de tüm dosyalar: aynı mesai başka bir amirce girilmiş olabilir (TASARIM §12.6).
+     */
+    suspend fun cakismaKontrolu(yeni: Kayit, tumGirenler: Boolean = false): List<Kayit> {
         val o = oturum()
         val ay = FmKurallari.ay(yeni.tarih)
-        val mevcut = if (o.yonetici) ayTumKayitlari(ay).deger else kullaniciAyKayitlari(ay, o.kullanici).deger
+        val mevcut = if (o.yonetici || tumGirenler) ayKayitlariOku(ay).deger else kullaniciAyKayitlari(ay, o.kullanici).deger
         return FmKurallari.cakisanlar(yeni, mevcut)
     }
 
     // ------------------------------------------------------------------ yazma ve kuyruk
 
-    private suspend fun kuyrugaEkle(kayit: Kayit, islem: String, yapan: String) = kuyrukKilidi.withLock {
+    private suspend fun kuyrugaEkle(o: Oturum, kayit: Kayit, islem: String) = kuyrukKilidi.withLock {
         val liste = _kuyruk.value.toMutableList()
         val sira = liste.indexOfFirst { it.kayit.id == kayit.id }
         if (sira >= 0) {
             val onceki = liste[sira].islem
             // Henüz gönderilmemiş yeni kayıt düzenlenirse hâlâ "ekle"dir; silme her zaman "sil".
             val yeniIslem = if (onceki == "ekle" && islem == "guncelle") "ekle" else islem
-            liste[sira] = KuyrukOgesi(yeniIslem, kayit, yapan)
+            liste[sira] = KuyrukOgesi(yeniIslem, kayit, o.kullanici)
         } else {
-            liste += KuyrukOgesi(islem, kayit, yapan)
+            liste += KuyrukOgesi(islem, kayit, o.kullanici)
         }
-        yerel.kuyrukYaz(liste)
+        sakla(o) { yerel.kuyrukYaz(liste) }
         _kuyruk.value = liste
     }
 
@@ -290,7 +298,7 @@ class KayitDeposu(
     suspend fun kaydet(kayit: Kayit, islem: String): KaydetSonucu {
         val o = oturum()
         yetkiHatasi(o, kayit)?.let { throw IslemHatasi(it) }
-        kuyrugaEkle(kayit, islem, o.kullanici)
+        kuyrugaEkle(o, kayit, islem)
         val rapor = kuyruguGonder()
         val hala = _kuyruk.value.any { it.kayit.id == kayit.id }
         return if (hala) KaydetSonucu(KaydetDurumu.SIRADA, rapor.hata) else KaydetSonucu(KaydetDurumu.GONDERILDI)
@@ -309,7 +317,7 @@ class KayitDeposu(
                 try {
                     tekGonder(oge)
                     val kalan = _kuyruk.value.filterNot { it.kayit.id == oge.kayit.id }
-                    yerel.kuyrukYaz(kalan)
+                    sakla(o) { yerel.kuyrukYaz(kalan) }
                     _kuyruk.value = kalan
                     gonderilen++
                 } catch (e: IOException) {
@@ -336,12 +344,12 @@ class KayitDeposu(
             val mevcut = github.dosyaOku(o.token, o.veriRepo, yol)
             val birlesim = FmKurallari.birlestir(mevcut?.icerik, kayit.giren, kayit)
             if (!birlesim.degisti) {
-                mevcut?.let { yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), it.icerik) }
+                mevcut?.let { m -> sakla(o) { yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), m.icerik) } }
                 return
             }
             try {
                 github.dosyaYaz(o.token, o.veriRepo, yol, birlesim.json, mevcut?.sha, mesaj)
-                yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), birlesim.json)
+                sakla(o) { yerel.onbellekYaz(onbellekAdi(FmKurallari.ay(kayit.tarih), kayit.giren), birlesim.json) }
                 return
             } catch (e: CakismaHatasi) {
                 tekrar++

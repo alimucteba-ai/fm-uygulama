@@ -237,7 +237,7 @@ class CalisanUctanUcaTest {
     }
 
     @Test
-    fun `eski surum ve web calisan hesabini gormez`() = runBlocking {
+    fun `amir hesap dosyasinda calisan yoktur`() = runBlocking {
         calisanAc()
         // 1.0.11 ve web yalnız fm-ayar'a bakar: kayıt yok → giriş hatalı, amir yetkisi yok
         val kj = depo("fm-ayar").oku("kullanicilar.json")!!
@@ -516,7 +516,7 @@ class CalisanUctanUcaTest {
     }
 
     @Test
-    fun `silinen kayda talep yalniz yoneticiye ve reddedilebilir`() = runBlocking {
+    fun `silinen kayda talep reddedilebilir`() = runBlocking {
         val (c, amir, y) = kur1()
         c.calisan.gonder(duzeltme("a"))
         val g = amir.kisisel.talepler().single()
